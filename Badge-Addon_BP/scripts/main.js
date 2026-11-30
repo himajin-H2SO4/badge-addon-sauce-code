@@ -28,7 +28,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.4.17";
+const VERSION = "v1.4.18";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -1085,7 +1085,6 @@ async function showLuminoteSettings(player) {
 
 async function showMainMenu(player) {
     const isAdmin = player.hasTag(ADMIN_TAG);
-    const isDiscordLinked = Boolean(getLinkedDiscordUsername(player) || ownsBadge(player, "discord"));
 
     const form = new ActionFormData()
         .title("§dバッジメニュー")
@@ -1093,10 +1092,8 @@ async function showMainMenu(player) {
         .button("§0バッジ一覧")
         .button("§0表示設定")
         .button("§0バッジ図鑑")
-        .button(isDiscordLinked ? "§0Discord連携" : "§0Discord連携");
-
-    const hasLuminoteInstalled = hasLuminote(player);
-    if (hasLuminoteInstalled) form.button("§0Luminote 音楽設定");
+        .button("§0Discord連携")
+        .button("§0Luminote 音楽設定");
 
     if (isAdmin) form.button("§0管理者メニュー");
 
@@ -1107,8 +1104,8 @@ async function showMainMenu(player) {
     if (res.selection === 1) return showDisplaySettings(player);
     if (res.selection === 2) return showEncyclopedia(player);
     if (res.selection === 3) return showDiscordAuthForm(player);
-    if (hasLuminoteInstalled && res.selection === 4) return showLuminoteSettings(player);
-    if (isAdmin && res.selection === (hasLuminoteInstalled ? 5 : 4)) return showAdminMenu(player);
+    if (res.selection === 4) return showLuminoteSettings(player);
+    if (isAdmin && res.selection === 5) return showAdminMenu(player);
 }
 
 
