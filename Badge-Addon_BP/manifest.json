@@ -2,7 +2,7 @@
   "format_version": 2,
   "header": {
     "name": "Badge Add-on BP",
-    "description": "バッジ機能を提供するアドオンです。",
+    "description": "特定の条件を達成することで獲得できるバッジを追加するアドオンです。\n作者:H2SO49328 Discord: himajin.net",
     "uuid": "c6b9bd43-0784-4657-9515-318ed84c777c",
     "version": [1, 4, 18],
     "min_engine_version": [1, 21, 0]
