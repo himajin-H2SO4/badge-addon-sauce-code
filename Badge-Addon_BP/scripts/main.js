@@ -1,7 +1,8 @@
 import {
     world,
     system,
-    PlayerPermissionLevel
+    PlayerPermissionLevel,
+    EquipmentSlot
 } from "@minecraft/server";
 
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
@@ -27,7 +28,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.4.13";
+const VERSION = "v1.4.14";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -773,10 +774,10 @@ function isRedDyedLeather(item, expectedType) {
 function checkSantaEquipment(player) {
     if (!isXmasPeriod()) return;
 
-    const head = getEquipment(player, "head");
-    const chest = getEquipment(player, "chest");
-    const legs = getEquipment(player, "legs");
-    const feet = getEquipment(player, "feet");
+    const head = getEquipment(player, EquipmentSlot.Head);
+    const chest = getEquipment(player, EquipmentSlot.Chest);
+    const legs = getEquipment(player, EquipmentSlot.Legs);
+    const feet = getEquipment(player, EquipmentSlot.Feet);
 
     if (
         isRedDyedLeather(head, "minecraft:leather_helmet") &&
