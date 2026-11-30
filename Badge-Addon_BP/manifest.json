@@ -1,0 +1,49 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Badge Add-on BP",
+    "description": "バッジ機能を提供するアドオンです。",
+    "uuid": "c6b9bd43-0784-4657-9515-318ed84c777c",
+    "version": [
+      1,
+      4,
+      10
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      0
+    ]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "756e879c-da4e-4e29-bb0f-6a82b1d77a73",
+      "version": [
+        1,
+        4,
+        10
+      ],
+      "entry": "scripts/main.js"
+    }
+  ],
+  "dependencies": [
+    {
+      "module_name": "@minecraft/server",
+      "version": "2.11.0"
+    },
+    {
+      "module_name": "@minecraft/server-ui",
+      "version": "2.0.0"
+    },
+    {
+      "uuid": "c8e27d1a-5f43-4b91-a620-8d7e3f9a2146",
+      "version": [
+        1,
+        4,
+        7
+      ]
+    }
+  ]
+}
