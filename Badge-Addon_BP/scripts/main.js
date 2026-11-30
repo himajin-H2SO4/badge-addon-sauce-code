@@ -843,11 +843,12 @@ function checkSantaEquipment(player) {
 
     if (!result.allMatch) return;
 
+    if (ownsBadge(player, "xmas-santa")) return;
+
     try {
-        const alreadyOwned = ownsBadge(player, "xmas-santa");
         const awarded = awardBadge(player, "xmas-santa");
         console.warn(
-            `[Badge][Santa Debug] player=${player.name} awardBadge=${awarded} alreadyOwned=${alreadyOwned}`
+            `[Badge][Santa Debug] player=${player.name} awardBadge=${awarded}`
         );
     } catch (error) {
         console.warn(
