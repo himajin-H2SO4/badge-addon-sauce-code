@@ -7,7 +7,7 @@
     "version": [
       1,
       4,
-      15
+      16
     ],
     "min_engine_version": [
       1,
@@ -21,10 +21,10 @@
       "language": "javascript",
       "uuid": "756e879c-da4e-4e29-bb0f-6a82b1d77a73",
       "version": [
-      1,
-      4,
-      15
-    ],
+        1,
+        4,
+        16
+      ],
       "entry": "scripts/main.js"
     }
   ],
