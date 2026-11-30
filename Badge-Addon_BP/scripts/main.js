@@ -775,10 +775,10 @@ function checkSantaEquipment(player) {
         const feet = getEquipment(player, EquipmentSlot.Feet);
 
         const allMatch =
-            isSantaItem(head, "minecraft:leather_helmet", "サンタの帽子") &&
-            isSantaItem(chest, "minecraft:leather_chestplate", "サンタの上着") &&
-            isSantaItem(legs, "minecraft:leather_leggings", "サンタのズボン") &&
-            isSantaItem(feet, "minecraft:netherite_boots", "サンタのブーツ");
+            isSantaItem(head, "minecraft:leather_helmet", "§r§lサンタの帽子") &&
+            isSantaItem(chest, "minecraft:leather_chestplate", "§r§lサンタの上着") &&
+            isSantaItem(legs, "minecraft:leather_leggings", "§r§lサンタのズボン") &&
+            isSantaItem(feet, "minecraft:netherite_boots", "§r§lサンタのブーツ");
 
         if (allMatch) awardBadge(player, "xmas-santa");
     } catch (error) {
