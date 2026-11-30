@@ -27,7 +27,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.4.11";
+const VERSION = "v1.4.13";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -773,10 +773,10 @@ function isRedDyedLeather(item, expectedType) {
 function checkSantaEquipment(player) {
     if (!isXmasPeriod()) return;
 
-    const head = getEquipment(player, "Head");
-    const chest = getEquipment(player, "Chest");
-    const legs = getEquipment(player, "Legs");
-    const feet = getEquipment(player, "Feet");
+    const head = getEquipment(player, "head");
+    const chest = getEquipment(player, "chest");
+    const legs = getEquipment(player, "legs");
+    const feet = getEquipment(player, "feet");
 
     if (
         isRedDyedLeather(head, "minecraft:leather_helmet") &&
