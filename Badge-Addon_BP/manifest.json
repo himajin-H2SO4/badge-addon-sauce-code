@@ -4,7 +4,7 @@
     "name": "Badge Add-on BP",
     "description": "バッジ機能を提供するアドオンです。",
     "uuid": "c6b9bd43-0784-4657-9515-318ed84c777c",
-    "version": [1, 4, 17],
+    "version": [1, 4, 18],
     "min_engine_version": [1, 21, 0]
   },
   "modules": [
