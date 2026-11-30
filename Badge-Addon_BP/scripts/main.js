@@ -28,7 +28,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.4.15";
+const VERSION = "v1.4.16";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -761,51 +761,19 @@ function getEquipment(player, slot) {
     }
 }
 
-function inspectSantaLeather(item, expectedType) {
-    if (!item) {
-        return { typeId: null, dyeable: false, rgb: null, ok: false, reason: "装備なし" };
-    }
-    if (item.typeId !== expectedType) {
-        return { typeId: item.typeId, dyeable: false, rgb: null, ok: false, reason: "アイテムID不一致" };
-    }
-    try {
-        const dyeable = item.getComponent("minecraft:dyeable");
-        const color = dyeable?.color;
-        const rgb = color
-            ? { red: color.red, green: color.green, blue: color.blue }
-            : null;
-        const ok = !!color &&
-            color.red === 176 &&
-            color.green === 46 &&
-            color.blue === 38;
-        return {
-            typeId: item.typeId,
-            dyeable: !!dyeable,
-            rgb,
-            ok,
-            reason: !dyeable ? "dyeableコンポーネントなし"
-                : !color ? "染色カラーを取得できない"
-                : !ok ? "RGB不一致（期待値 176,46,38）"
-                : "OK"
-        };
-    } catch (error) {
-        return {
-            typeId: item.typeId,
-            dyeable: "取得エラー",
-            rgb: null,
-            ok: false,
-            reason: String(error)
-        };
-    }
-}
-
-function inspectSantaBoots(item) {
+function inspectSantaItem(item, expectedType, expectedName) {
     const typeId = item?.typeId ?? null;
+    const nameTag = item?.nameTag ?? null;
+    const ok = typeId === expectedType && nameTag === expectedName;
+
     return {
         typeId,
-        ok: typeId === "minecraft:netherite_boots",
+        nameTag,
+        expectedName,
+        ok,
         reason: !item ? "装備なし"
-            : typeId !== "minecraft:netherite_boots" ? "アイテムID不一致"
+            : typeId !== expectedType ? "防具の種類が不一致"
+            : nameTag !== expectedName ? "防具名が不一致"
             : "OK"
     };
 }
@@ -821,10 +789,10 @@ function checkSantaEquipment(player) {
     const result = {
         date,
         period: inPeriod,
-        head: inspectSantaLeather(head, "minecraft:leather_helmet"),
-        chest: inspectSantaLeather(chest, "minecraft:leather_chestplate"),
-        legs: inspectSantaLeather(legs, "minecraft:leather_leggings"),
-        feet: inspectSantaBoots(feet)
+        head: inspectSantaItem(head, "minecraft:leather_helmet", "サンタの帽子"),
+        chest: inspectSantaItem(chest, "minecraft:leather_chestplate", "サンタの上着"),
+        legs: inspectSantaItem(legs, "minecraft:leather_leggings", "サンタのズボン"),
+        feet: inspectSantaItem(feet, "minecraft:netherite_boots", "サンタのブーツ")
     };
     result.allMatch = result.period &&
         result.head.ok &&
