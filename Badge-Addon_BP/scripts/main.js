@@ -28,7 +28,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.4.16";
+const VERSION = "v1.4.17";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -750,7 +750,6 @@ function registerChristmasBread(player, itemStack) {
     if (breads.length >= XMAS_BREAD_COUNT) awardBadge(player, "xmas-bread");
 }
 
-const santaDebugLastState = new Map();
 
 function getEquipment(player, slot) {
     try {
@@ -761,67 +760,29 @@ function getEquipment(player, slot) {
     }
 }
 
-function inspectSantaItem(item, expectedType, expectedName) {
-    const typeId = item?.typeId ?? null;
-    const nameTag = item?.nameTag ?? null;
-    const ok = typeId === expectedType && nameTag === expectedName;
-
-    return {
-        typeId,
-        nameTag,
-        expectedName,
-        ok,
-        reason: !item ? "装備なし"
-            : typeId !== expectedType ? "防具の種類が不一致"
-            : nameTag !== expectedName ? "防具名が不一致"
-            : "OK"
-    };
+function isSantaItem(item, expectedType, expectedName) {
+    return item?.typeId === expectedType && item?.nameTag === expectedName;
 }
 
 function checkSantaEquipment(player) {
-    const date = getJSTDate();
-    const inPeriod = isXmasPeriod(date);
-    const head = getEquipment(player, EquipmentSlot.Head);
-    const chest = getEquipment(player, EquipmentSlot.Chest);
-    const legs = getEquipment(player, EquipmentSlot.Legs);
-    const feet = getEquipment(player, EquipmentSlot.Feet);
-
-    const result = {
-        date,
-        period: inPeriod,
-        head: inspectSantaItem(head, "minecraft:leather_helmet", "サンタの帽子"),
-        chest: inspectSantaItem(chest, "minecraft:leather_chestplate", "サンタの上着"),
-        legs: inspectSantaItem(legs, "minecraft:leather_leggings", "サンタのズボン"),
-        feet: inspectSantaItem(feet, "minecraft:netherite_boots", "サンタのブーツ")
-    };
-    result.allMatch = result.period &&
-        result.head.ok &&
-        result.chest.ok &&
-        result.legs.ok &&
-        result.feet.ok;
-
-    const signature = JSON.stringify(result);
-    const playerKey = player.id ?? player.name;
-    if (santaDebugLastState.get(playerKey) !== signature) {
-        santaDebugLastState.set(playerKey, signature);
-        console.warn(
-            `[Badge][Santa Debug] player=${player.name} result=${JSON.stringify(result)}`
-        );
-    }
-
-    if (!result.allMatch) return;
-
+    if (!isXmasPeriod()) return;
     if (ownsBadge(player, "xmas-santa")) return;
 
     try {
-        const awarded = awardBadge(player, "xmas-santa");
-        console.warn(
-            `[Badge][Santa Debug] player=${player.name} awardBadge=${awarded}`
-        );
+        const head = getEquipment(player, EquipmentSlot.Head);
+        const chest = getEquipment(player, EquipmentSlot.Chest);
+        const legs = getEquipment(player, EquipmentSlot.Legs);
+        const feet = getEquipment(player, EquipmentSlot.Feet);
+
+        const allMatch =
+            isSantaItem(head, "minecraft:leather_helmet", "サンタの帽子") &&
+            isSantaItem(chest, "minecraft:leather_chestplate", "サンタの上着") &&
+            isSantaItem(legs, "minecraft:leather_leggings", "サンタのズボン") &&
+            isSantaItem(feet, "minecraft:netherite_boots", "サンタのブーツ");
+
+        if (allMatch) awardBadge(player, "xmas-santa");
     } catch (error) {
-        console.warn(
-            `[Badge][Santa Debug] player=${player.name} awardBadge ERROR: ${error}`
-        );
+        console.warn(`[Badge] Santa badge check failed for ${player.name}: ${error}`);
     }
 }
 
