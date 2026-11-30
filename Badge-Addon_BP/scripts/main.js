@@ -28,7 +28,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.4.18";
+const VERSION = "v1.5.2";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -761,7 +761,12 @@ function getEquipment(player, slot) {
 }
 
 function isSantaItem(item, expectedType, expectedName) {
-    return item?.typeId === expectedType && item?.nameTag === expectedName;
+    if (!item || item.typeId !== expectedType) return false;
+
+    const itemName = (item.nameTag ?? "")
+        .replace(/§[0-9a-fk-or]/gi, "");
+
+    return itemName.includes(expectedName);
 }
 
 function checkSantaEquipment(player) {
@@ -775,10 +780,10 @@ function checkSantaEquipment(player) {
         const feet = getEquipment(player, EquipmentSlot.Feet);
 
         const allMatch =
-            isSantaItem(head, "minecraft:leather_helmet", "§r§lサンタの帽子") &&
-            isSantaItem(chest, "minecraft:leather_chestplate", "§r§lサンタの上着") &&
-            isSantaItem(legs, "minecraft:leather_leggings", "§r§lサンタのズボン") &&
-            isSantaItem(feet, "minecraft:netherite_boots", "§r§lサンタのブーツ");
+            isSantaItem(head, "minecraft:leather_helmet", "サンタの帽子") &&
+            isSantaItem(chest, "minecraft:leather_chestplate", "サンタの上着") &&
+            isSantaItem(legs, "minecraft:leather_leggings", "サンタのズボン") &&
+            isSantaItem(feet, "minecraft:netherite_boots", "サンタのブーツ");
 
         if (allMatch) awardBadge(player, "xmas-santa");
     } catch (error) {
