@@ -28,7 +28,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.4.14";
+const VERSION = "v1.4.15";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -750,42 +750,109 @@ function registerChristmasBread(player, itemStack) {
     if (breads.length >= XMAS_BREAD_COUNT) awardBadge(player, "xmas-bread");
 }
 
+const santaDebugLastState = new Map();
+
 function getEquipment(player, slot) {
     try {
         const equippable = player.getComponent("minecraft:equippable");
         return equippable?.getEquipment(slot);
-    } catch { return undefined; }
-}
-
-function isRedDyedLeather(item, expectedType) {
-    if (!item || item.typeId !== expectedType) return false;
-    try {
-        const dyeable = item.getComponent("minecraft:dyeable");
-        const color = dyeable?.color;
-        return !!color &&
-        color.red === 176 &&
-        color.green === 46 &&
-        color.blue === 38;
-    } catch {
-        return false;
+    } catch (error) {
+        return undefined;
     }
 }
 
-function checkSantaEquipment(player) {
-    if (!isXmasPeriod()) return;
+function inspectSantaLeather(item, expectedType) {
+    if (!item) {
+        return { typeId: null, dyeable: false, rgb: null, ok: false, reason: "装備なし" };
+    }
+    if (item.typeId !== expectedType) {
+        return { typeId: item.typeId, dyeable: false, rgb: null, ok: false, reason: "アイテムID不一致" };
+    }
+    try {
+        const dyeable = item.getComponent("minecraft:dyeable");
+        const color = dyeable?.color;
+        const rgb = color
+            ? { red: color.red, green: color.green, blue: color.blue }
+            : null;
+        const ok = !!color &&
+            color.red === 176 &&
+            color.green === 46 &&
+            color.blue === 38;
+        return {
+            typeId: item.typeId,
+            dyeable: !!dyeable,
+            rgb,
+            ok,
+            reason: !dyeable ? "dyeableコンポーネントなし"
+                : !color ? "染色カラーを取得できない"
+                : !ok ? "RGB不一致（期待値 176,46,38）"
+                : "OK"
+        };
+    } catch (error) {
+        return {
+            typeId: item.typeId,
+            dyeable: "取得エラー",
+            rgb: null,
+            ok: false,
+            reason: String(error)
+        };
+    }
+}
 
+function inspectSantaBoots(item) {
+    const typeId = item?.typeId ?? null;
+    return {
+        typeId,
+        ok: typeId === "minecraft:netherite_boots",
+        reason: !item ? "装備なし"
+            : typeId !== "minecraft:netherite_boots" ? "アイテムID不一致"
+            : "OK"
+    };
+}
+
+function checkSantaEquipment(player) {
+    const date = getJSTDate();
+    const inPeriod = isXmasPeriod(date);
     const head = getEquipment(player, EquipmentSlot.Head);
     const chest = getEquipment(player, EquipmentSlot.Chest);
     const legs = getEquipment(player, EquipmentSlot.Legs);
     const feet = getEquipment(player, EquipmentSlot.Feet);
 
-    if (
-        isRedDyedLeather(head, "minecraft:leather_helmet") &&
-        isRedDyedLeather(chest, "minecraft:leather_chestplate") &&
-        isRedDyedLeather(legs, "minecraft:leather_leggings") &&
-        feet?.typeId === "minecraft:netherite_boots"
-    ) {
-        awardBadge(player, "xmas-santa");
+    const result = {
+        date,
+        period: inPeriod,
+        head: inspectSantaLeather(head, "minecraft:leather_helmet"),
+        chest: inspectSantaLeather(chest, "minecraft:leather_chestplate"),
+        legs: inspectSantaLeather(legs, "minecraft:leather_leggings"),
+        feet: inspectSantaBoots(feet)
+    };
+    result.allMatch = result.period &&
+        result.head.ok &&
+        result.chest.ok &&
+        result.legs.ok &&
+        result.feet.ok;
+
+    const signature = JSON.stringify(result);
+    const playerKey = player.id ?? player.name;
+    if (santaDebugLastState.get(playerKey) !== signature) {
+        santaDebugLastState.set(playerKey, signature);
+        console.warn(
+            `[Badge][Santa Debug] player=${player.name} result=${JSON.stringify(result)}`
+        );
+    }
+
+    if (!result.allMatch) return;
+
+    try {
+        const alreadyOwned = ownsBadge(player, "xmas-santa");
+        const awarded = awardBadge(player, "xmas-santa");
+        console.warn(
+            `[Badge][Santa Debug] player=${player.name} awardBadge=${awarded} alreadyOwned=${alreadyOwned}`
+        );
+    } catch (error) {
+        console.warn(
+            `[Badge][Santa Debug] player=${player.name} awardBadge ERROR: ${error}`
+        );
     }
 }
 
