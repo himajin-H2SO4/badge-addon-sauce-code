@@ -27,7 +27,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.4.10";
+const VERSION = "v1.4.11";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -756,37 +756,39 @@ function getEquipment(player, slot) {
     } catch { return undefined; }
 }
 
-function componentValue(item, id) {
-    try { return item?.getComponent(id); } catch { return undefined; }
-}
-
-function hasTrim(item, materialId, patternId) {
-    const trim = componentValue(item, "minecraft:trim");
-    if (!trim) return false;
-    const material = trim.material?.id ?? trim.material?.typeId ?? trim.material;
-    const pattern = trim.pattern?.id ?? trim.pattern?.typeId ?? trim.pattern;
-    return String(material).includes(materialId) && String(pattern).includes(patternId);
-}
-
 function isRedDyedLeather(item, expectedType) {
     if (!item || item.typeId !== expectedType) return false;
-    const dyed = componentValue(item, "minecraft:dyed_color");
-    const color = dyed?.color;
-    return !!color && color.red === 179 && color.green === 49 && color.blue === 44;
+
+    // Script API 2.11.0: dyed leather armor exposes its RGB color
+    // through the minecraft:dyeable component.
+    try {
+        const dyeable = item.getComponent("minecraft:dyeable");
+        const color = dyeable?.color;
+        return !!color &&
+            color.red === 179 &&
+            color.green === 49 &&
+            color.blue === 44;
+    } catch {
+        return false;
+    }
 }
 
 function checkSantaEquipment(player) {
     if (!isXmasPeriod()) return;
+
     const head = getEquipment(player, "Head");
     const chest = getEquipment(player, "Chest");
     const legs = getEquipment(player, "Legs");
     const feet = getEquipment(player, "Feet");
+
     if (
-        isRedDyedLeather(head, "minecraft:leather_helmet") && hasTrim(head, "quartz", "wayfinder") &&
-        isRedDyedLeather(chest, "minecraft:leather_chestplate") && hasTrim(chest, "quartz", "vex") &&
-        isRedDyedLeather(legs, "minecraft:leather_leggings") && hasTrim(legs, "resin", "wild") &&
+        isRedDyedLeather(head, "minecraft:leather_helmet") &&
+        isRedDyedLeather(chest, "minecraft:leather_chestplate") &&
+        isRedDyedLeather(legs, "minecraft:leather_leggings") &&
         feet?.typeId === "minecraft:netherite_boots"
-    ) awardBadge(player, "xmas-santa");
+    ) {
+        awardBadge(player, "xmas-santa");
+    }
 }
 
 function registerSnowGolemSummon(player) {
