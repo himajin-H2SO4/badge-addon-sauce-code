@@ -758,16 +758,13 @@ function getEquipment(player, slot) {
 
 function isRedDyedLeather(item, expectedType) {
     if (!item || item.typeId !== expectedType) return false;
-
-    // Script API 2.11.0: dyed leather armor exposes its RGB color
-    // through the minecraft:dyeable component.
     try {
         const dyeable = item.getComponent("minecraft:dyeable");
         const color = dyeable?.color;
         return !!color &&
-            color.red === 179 &&
-            color.green === 49 &&
-            color.blue === 44;
+        color.red === 176 &&
+        color.green === 46 &&
+        color.blue === 38;
     } catch {
         return false;
     }
