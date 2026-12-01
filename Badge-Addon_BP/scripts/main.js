@@ -28,7 +28,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.5.3";
+const VERSION = "v1.5.4";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -1430,6 +1430,7 @@ system.runInterval(() => {
     for (const player of world.getAllPlayers()) {
         try {
             updatePlaytime(player);
+            checkChristmasLogin(player);
             checkAllBadgeConditions(player);
             checkSantaEquipment(player);
             syncOperatorBadge(player);
