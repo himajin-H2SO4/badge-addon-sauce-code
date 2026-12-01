@@ -36,7 +36,7 @@ export const BADGES = [
     { id: "secret-cmd-3", name: "隠しコマンド III", condition: "隠しコマンドを3種類発見", hidden: false },
     { id: "secret-cmd-4", name: "隠しコマンド IV", condition: "隠しコマンドを4種類発見", hidden: false },
     { id: "secret-cmd-5", name: "隠しコマンド V", condition: "隠しコマンドを5種類発見", hidden: false },
-    { id: "secret-cmd-master", name: "隠しバッジ制覇", condition: "隠しコマンド I～V をすべて獲得", hidden: true },
+    { id: "secret-cmd-master", name: "隠しコマンド制覇", condition: "隠しコマンド I～V をすべて獲得", hidden: true },
 
     { id: "bread-master", name: "パンマスター", condition: "ネタパンアドオンのパンを100種類食べる", hidden: true },
 
