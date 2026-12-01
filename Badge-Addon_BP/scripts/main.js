@@ -28,7 +28,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.5.2";
+const VERSION = "v1.5.3";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -669,8 +669,8 @@ function saveMovementDistances() {
 
         if (total >= 1000) awardBadge(player, "move-1");
         if (total >= 10000) awardBadge(player, "move-2");
-        if (total >= 1000000) awardBadge(player, "move-3");
         if (total >= 100000) awardBadge(player, "move-4");
+        if (total >= 1000000) awardBadge(player, "move-3");
     }
 }
 
