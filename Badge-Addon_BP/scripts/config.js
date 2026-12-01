@@ -4,8 +4,10 @@ export const BETA_PLAYER_IDS = [
 export const OLD_BADGE_PREFIX = "badge_";
 export const BADGE_PREFIX = "badge-";
 export const ADMIN_TAG = "badge_admin";
+export const SERVER_ADMIN_TAG = "Server-Admin";
 
 export const MENU_ITEM_ID = "minecraft:compass";
+export const SERVER_ADMIN_MENU_ITEM_ID = "minecraft:clock";
 export const MAX_DISPLAY_BADGES = 7;
 
 export const CURRENT_OP_BADGE_ID = "op";
