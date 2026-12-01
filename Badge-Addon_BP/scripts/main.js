@@ -12,7 +12,9 @@ import {
     OLD_BADGE_PREFIX,
     BADGE_PREFIX,
     ADMIN_TAG,
+    SERVER_ADMIN_TAG,
     MENU_ITEM_ID,
+    SERVER_ADMIN_MENU_ITEM_ID,
     MAX_DISPLAY_BADGES,
     CURRENT_OP_BADGE_ID,
     FORMER_OP_BADGE_ID,
@@ -28,7 +30,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.5.4";
+const VERSION = "v1.5.5";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -42,6 +44,18 @@ const DISTANCE_PROPERTY = "badge:move_distance";
 const PLACE_PROPERTY = "badge:placed_blocks";
 const BREAD_PROPERTY = "badge:bread_collection";
 const BUG_REPORT_PROPERTY = "badge:approved_bug_reports";
+const LOGIN_DAYS_PROPERTY = "badge:total_login_days";
+const BROKEN_PROPERTY = "badge:broken_blocks";
+const BLOCK_CATEGORY_PROPERTY = "badge:block_category_counts";
+const IDEA_ADOPTION_PROPERTY = "badge:idea_adoptions";
+const APPROVED_GRIEF_REPORT_PROPERTY = "badge:approved_grief_reports";
+const VIOLATION_POINTS_PROPERTY = "server:violation_points";
+const VIOLATION_LAST_ADD_PROPERTY = "server:violation_last_add";
+const VIOLATION_DECAY_PERIODS_PROPERTY = "server:violation_decay_periods";
+const VIOLATION_DECAY_CHECK_PROPERTY = "server:violation_decay_check_day";
+const VIOLATION_RECORD_COUNT_PROPERTY = "server:violation_record_count";
+const VIOLATION_RECORD_PREFIX = "server:violation_record_";
+const VIOLATION_DECAY_MS = 180 * 24 * 60 * 60 * 1000;
 
 const STAMP_COUNT = 10;
 const SECRET_COMMAND_COUNT = 5;
@@ -318,6 +332,33 @@ function setStringArrayProperty(player, property, array) {
         property,
         JSON.stringify([...new Set(array)])
     );
+}
+
+function getBlockCategory(typeId) {
+    const id = String(typeId ?? "").replace(/^minecraft:/,"");
+    if (/(^|_)(log|wood|planks|hyphae|stem|leaves|stairs|slab|fence|fence_gate|door|trapdoor|button|pressure_plate|sign|hanging_sign|boat|chest_boat|mosaic)$/.test(id) || /^(bamboo_block|stripped_.*_(log|wood)|.*_planks)$/.test(id)) return "wood";
+    if (/(^|_)(ore)$/.test(id) || id === "ancient_debris") return "ore";
+    if (/(leaves|sapling|flower|tulip|orchid|allium|daisy|poppy|roots|fungus|mushroom|grass|fern|vine|cactus|bamboo|sugar_cane|seagrass|kelp|coral|azalea|moss|lily_pad|crop|wheat|carrots|potatoes|beetroots|pumpkin_stem|melon_stem)/.test(id)) return "plant";
+    if (/(^|_)(dirt|grass_block|podzol|mycelium|coarse_dirt|rooted_dirt|mud|clay|sand|gravel|snow|ice|packed_ice|blue_ice|soul_sand|soul_soil)$/.test(id)) return "ground";
+    if (/(stone|cobblestone|deepslate|blackstone|brick|sandstone|quartz|prismarine|tuff|calcite|granite|diorite|andesite|basalt|end_stone|netherrack|obsidian|purpur|terracotta|concrete|wool|glass|copper|iron_block|gold_block|diamond_block|emerald_block|lapis_block|redstone_block|amethyst|candle|lantern|torch|banner|carpet)/.test(id)) return "stone";
+    if (/(glass|concrete|terracotta|wool|candle|lantern|torch|banner|carpet|glazed)/.test(id)) return "decor";
+    return "other";
+}
+
+function updateBlockCategoryCount(player,typeId,kind) {
+    const raw = player.getDynamicProperty(BLOCK_CATEGORY_PROPERTY);
+    let data = {};
+    if (typeof raw === "string") {
+        try {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+        } catch {}
+    }
+    const category = getBlockCategory(typeId);
+    if (!data[kind] || typeof data[kind] !== "object") data[kind] = {};
+    const current = Number(data[kind][category]) || 0;
+    data[kind][category] = current + 1;
+    player.setDynamicProperty(BLOCK_CATEGORY_PROPERTY,JSON.stringify(data));
 }
 
 function getJSTDate() {
@@ -597,6 +638,8 @@ function updateLoginStreak(player) {
 
     if (lastDate === today) return;
 
+    player.setDynamicProperty(LOGIN_DAYS_PROPERTY,getNumberProperty(player,LOGIN_DAYS_PROPERTY)+1);
+
     if (lastDate === getPreviousDate(today)) {
         streak++;
     } else {
@@ -674,11 +717,12 @@ function saveMovementDistances() {
     }
 }
 
-function updatePlacedBlocks(player) {
+function updatePlacedBlocks(player,typeId) {
     const total =
         getNumberProperty(player, PLACE_PROPERTY) + 1;
 
     player.setDynamicProperty(PLACE_PROPERTY, total);
+    updateBlockCategoryCount(player,typeId,"placed");
 
     if (total >= 1) awardBadge(player, "place-1");
     if (total >= 100) awardBadge(player, "place-2");
@@ -686,6 +730,12 @@ function updatePlacedBlocks(player) {
     if (total >= 10000) awardBadge(player, "place-4");
     if (total >= 100000) awardBadge(player, "place-5");
     if (total >= 1000000) awardBadge(player, "place-6");
+}
+
+function updateBrokenBlocks(player,typeId) {
+    const total = getNumberProperty(player,BROKEN_PROPERTY)+1;
+    player.setDynamicProperty(BROKEN_PROPERTY,total);
+    updateBlockCategoryCount(player,typeId,"broken");
 }
 
 function checkStampBadges(player) {
@@ -820,6 +870,16 @@ function registerBread(player, itemStack) {
     }
 }
 
+function updateIdeaAdoptionCount(player) {
+    const count = getNumberProperty(player,IDEA_ADOPTION_PROPERTY)+1;
+    player.setDynamicProperty(IDEA_ADOPTION_PROPERTY,count);
+}
+
+function updateApprovedGriefReportCount(player) {
+    const count = getNumberProperty(player,APPROVED_GRIEF_REPORT_PROPERTY)+1;
+    player.setDynamicProperty(APPROVED_GRIEF_REPORT_PROPERTY,count);
+}
+
 function updateBugReportCount(player) {
     const count =
         getNumberProperty(player, BUG_REPORT_PROPERTY) + 1;
@@ -851,6 +911,7 @@ function checkAllBadgeConditions(player) {
 
 function initializePlayer(player, isJoining = false) {
     migrateOldBadgeTags(player);
+    checkViolationDecay(player);
 
     if (BETA_PLAYER_IDS.includes(player.id)) {
         awardBadge(player, "beta", true);
@@ -1088,6 +1149,270 @@ async function showLuminoteSettings(player) {
     return showLuminoteSettings(player);
 }
 
+
+function getViolationPoints(player) {
+    return Math.max(0,Math.floor(getNumberProperty(player,VIOLATION_POINTS_PROPERTY)));
+}
+
+function getViolationRecordCount(player) {
+    return Math.max(0,Math.floor(getNumberProperty(player,VIOLATION_RECORD_COUNT_PROPERTY)));
+}
+
+function getViolationRecord(player,index) {
+    const raw = player.getDynamicProperty(`${VIOLATION_RECORD_PREFIX}${index}`);
+    if (typeof raw !== "string") return null;
+    try {
+        const record = JSON.parse(raw);
+        return record && typeof record === "object" ? record : null;
+    } catch {
+        return null;
+    }
+}
+
+function appendViolationRecord(player,record) {
+    const count = getViolationRecordCount(player)+1;
+    const safeRecord = {
+        id: count,
+        timestamp: Date.now(),
+        action: String(record.action ?? "unknown"),
+        delta: Number(record.delta) || 0,
+        description: String(record.description ?? "").slice(0,200),
+        admin: String(record.admin ?? "").slice(0,40),
+        relatedId: Number(record.relatedId) || 0
+    };
+    player.setDynamicProperty(`${VIOLATION_RECORD_PREFIX}${count}`,JSON.stringify(safeRecord));
+    player.setDynamicProperty(VIOLATION_RECORD_COUNT_PROPERTY,count);
+    return safeRecord;
+}
+
+function checkViolationDecay(player) {
+    const today = getJSTDate();
+    if (player.getDynamicProperty(VIOLATION_DECAY_CHECK_PROPERTY) === today) return;
+    player.setDynamicProperty(VIOLATION_DECAY_CHECK_PROPERTY,today);
+    const lastAdd = Number(player.getDynamicProperty(VIOLATION_LAST_ADD_PROPERTY)) || 0;
+    if (!lastAdd) return;
+    const elapsedPeriods = Math.floor((Date.now()-lastAdd)/VIOLATION_DECAY_MS);
+    const processedPeriods = Math.max(0,Math.floor(getNumberProperty(player,VIOLATION_DECAY_PERIODS_PROPERTY)));
+    const due = elapsedPeriods-processedPeriods;
+    if (due <= 0) return;
+    const reduction = Math.min(getViolationPoints(player),due);
+    player.setDynamicProperty(VIOLATION_DECAY_PERIODS_PROPERTY,elapsedPeriods);
+    if (reduction <= 0) return;
+    player.setDynamicProperty(VIOLATION_POINTS_PROPERTY,getViolationPoints(player)-reduction);
+    appendViolationRecord(player,{
+        action:"auto_reduction",
+        delta:-reduction,
+        description:"180日間違反点数の追加がなかったため自動減点",
+        admin:"システム"
+    });
+}
+
+function isServerAdmin(player) {
+    try {
+        return player.hasTag(SERVER_ADMIN_TAG);
+    } catch {
+        return false;
+    }
+}
+
+async function showViolationAdminMenu(admin) {
+    if (!isServerAdmin(admin)) return;
+    const form = new ActionFormData()
+        .title("違反点数管理")
+        .body("サーバー管理者専用メニューです。")
+        .button("§0違反点数を追加")
+        .button("§0違反履歴を確認")
+        .button("§0記録を取り消す")
+        .button("§0手動で減点")
+        .button("§0閉じる");
+    const res = await form.show(admin);
+    if (res.canceled || res.selection === 4) return;
+    if (res.selection === 0) return showViolationPlayerList(admin,"add");
+    if (res.selection === 1) return showViolationPlayerList(admin,"history");
+    if (res.selection === 2) return showViolationPlayerList(admin,"cancel");
+    if (res.selection === 3) return showViolationPlayerList(admin,"reduce");
+}
+
+async function showViolationPlayerList(admin,mode) {
+    if (!isServerAdmin(admin)) return;
+    const players = world.getAllPlayers();
+    const form = new ActionFormData()
+        .title("対象プレイヤー")
+        .body("操作するプレイヤーを選択してください。現在オンラインのプレイヤーが対象です。");
+    for (const target of players) {
+        form.button(`§0${target.name} §7(${getViolationPoints(target)}点)`);
+    }
+    form.button("§0戻る");
+    const res = await form.show(admin);
+    if (res.canceled || res.selection === players.length) return showViolationAdminMenu(admin);
+    const target = players[res.selection];
+    if (!target) return showViolationAdminMenu(admin);
+    if (mode === "add") return showViolationAddForm(admin,target);
+    if (mode === "history") return showViolationHistory(admin,target,0);
+    if (mode === "cancel") return showViolationCancelList(admin,target);
+    if (mode === "reduce") return showViolationReduceForm(admin,target);
+}
+
+async function showViolationAddForm(admin,target) {
+    if (!isServerAdmin(admin)) return;
+    const modal = new ModalFormData()
+        .title("違反点数の追加")
+        .textField("違反行為の説明（必須）","虚偽通報が確認されたため")
+        .textField("追加する点数（1以上の整数）","2");
+    const res = await modal.show(admin);
+    if (res.canceled) return showViolationAdminMenu(admin);
+    const description = String(res.formValues?.[0] ?? "").trim();
+    const points = Number(String(res.formValues?.[1] ?? "").trim());
+    if (!description) {
+        admin.sendMessage("§c違反行為の説明は必須です。");
+        return showViolationAddForm(admin,target);
+    }
+    if (!Number.isSafeInteger(points) || points < 1 || points > 1000) {
+        admin.sendMessage("§c点数は1～1000の整数で入力してください。");
+        return showViolationAddForm(admin,target);
+    }
+    target.setDynamicProperty(VIOLATION_POINTS_PROPERTY,getViolationPoints(target)+points);
+    target.setDynamicProperty(VIOLATION_LAST_ADD_PROPERTY,Date.now());
+    target.setDynamicProperty(VIOLATION_DECAY_PERIODS_PROPERTY,0);
+    appendViolationRecord(target,{
+        action:"addition",
+        delta:points,
+        description,
+        admin:admin.name
+    });
+    admin.sendMessage(`§a${target.name} に${points}点追加しました。`);
+    return showViolationAdminMenu(admin);
+}
+
+async function showViolationReduceForm(admin,target) {
+    if (!isServerAdmin(admin)) return;
+    const current = getViolationPoints(target);
+    if (current <= 0) {
+        admin.sendMessage("§eこのプレイヤーの違反点数は0点です。");
+        return showViolationAdminMenu(admin);
+    }
+    const modal = new ModalFormData()
+        .title("違反点数の手動減点")
+        .textField("減点理由（必須）","管理者による減点")
+        .textField(`減点する点数（1～${current}）`,"1");
+    const res = await modal.show(admin);
+    if (res.canceled) return showViolationAdminMenu(admin);
+    const description = String(res.formValues?.[0] ?? "").trim();
+    const points = Number(String(res.formValues?.[1] ?? "").trim());
+    if (!description) {
+        admin.sendMessage("§c減点理由は必須です。");
+        return showViolationReduceForm(admin,target);
+    }
+    if (!Number.isSafeInteger(points) || points < 1 || points > current) {
+        admin.sendMessage(`§c点数は1～${current}の整数で入力してください。`);
+        return showViolationReduceForm(admin,target);
+    }
+    target.setDynamicProperty(VIOLATION_POINTS_PROPERTY,current-points);
+    appendViolationRecord(target,{
+        action:"manual_reduction",
+        delta:-points,
+        description,
+        admin:admin.name
+    });
+    admin.sendMessage(`§a${target.name} の点数を${points}点減らしました。`);
+    return showViolationAdminMenu(admin);
+}
+
+async function showViolationHistory(admin,target,page) {
+    if (!isServerAdmin(admin)) return;
+    const count = getViolationRecordCount(target);
+    const pageSize = 8;
+    const totalPages = Math.max(1,Math.ceil(count/pageSize));
+    const currentPage = Math.min(Math.max(0,page),totalPages-1);
+    const start = Math.max(1,count-currentPage*pageSize-pageSize+1);
+    const end = Math.max(0,count-currentPage*pageSize);
+    const lines = [];
+    for (let index=end;index>=start;index--) {
+        const record = getViolationRecord(target,index);
+        if (!record) continue;
+        const date = new Date(record.timestamp).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"});
+        const delta = record.delta > 0 ? `+${record.delta}` : String(record.delta);
+        lines.push(`§f#${record.id} §e${delta}点 §7${date}\n§f${record.description}\n§8操作: ${record.admin}`);
+    }
+    const form = new ActionFormData()
+        .title(`${target.name} の違反履歴`)
+        .body(`現在の点数: §e${getViolationPoints(target)}点§r\n履歴 ${count}件・${currentPage+1}/${totalPages}ページ\n\n${lines.length ? lines.join("\n\n") : "履歴はありません。"}`);
+    if (currentPage > 0) form.button("§0新しい履歴");
+    if (currentPage < totalPages-1) form.button("§0古い履歴");
+    form.button("§0戻る");
+    const res = await form.show(admin);
+    if (res.canceled) return showViolationAdminMenu(admin);
+    let selection = res.selection;
+    if (currentPage > 0) {
+        if (selection === 0) return showViolationHistory(admin,target,currentPage-1);
+        selection--;
+    }
+    if (currentPage < totalPages-1 && selection === 0) return showViolationHistory(admin,target,currentPage+1);
+    return showViolationAdminMenu(admin);
+}
+
+async function showViolationCancelList(admin,target) {
+    if (!isServerAdmin(admin)) return;
+    const count = getViolationRecordCount(target);
+    const cancelled = new Set();
+    for (let i=1;i<=count;i++) {
+        const record = getViolationRecord(target,i);
+        if (record?.action === "cancel" && record.relatedId) cancelled.add(record.relatedId);
+    }
+    const candidates = [];
+    for (let i=count;i>=1;i--) {
+        const record = getViolationRecord(target,i);
+        if (!record || !["addition","manual_reduction","auto_reduction"].includes(record.action) || cancelled.has(i)) continue;
+        candidates.push(record);
+    }
+    const form = new ActionFormData()
+        .title("取り消す記録")
+        .body(`${target.name} の現在点数: ${getViolationPoints(target)}点\n取り消す記録を選択してください。`);
+    for (const record of candidates) {
+        const delta = record.delta > 0 ? `+${record.delta}` : String(record.delta);
+        form.button(`§0#${record.id} ${delta}点: ${record.description.slice(0,35)}`);
+    }
+    form.button("§0戻る");
+    const res = await form.show(admin);
+    if (res.canceled || res.selection === candidates.length) return showViolationAdminMenu(admin);
+    const record = candidates[res.selection];
+    if (!record) return showViolationAdminMenu(admin);
+    const nextPoints = getViolationPoints(target)-record.delta;
+    if (nextPoints < 0) {
+        admin.sendMessage("§cこの記録を取り消すと点数が負数になるため、取り消せません。");
+        return showViolationAdminMenu(admin);
+    }
+    target.setDynamicProperty(VIOLATION_POINTS_PROPERTY,nextPoints);
+    appendViolationRecord(target,{
+        action:"cancel",
+        delta:-record.delta,
+        description:`記録 #${record.id} の取り消し: ${record.description}`,
+        admin:admin.name,
+        relatedId:record.id
+    });
+    admin.sendMessage(`§a${target.name} の記録 #${record.id} を取り消しました。履歴自体は残しています。`);
+    return showViolationAdminMenu(admin);
+}
+
+async function showStatistics(player) {
+    const rank = getRankText(player).trim() || "なし";
+    const playHours = Math.floor(getNumberProperty(player,PLAYTIME_PROPERTY)/3600);
+    const loginDays = getNumberProperty(player,LOGIN_DAYS_PROPERTY);
+    const streak = getNumberProperty(player,LOGIN_STREAK_PROPERTY);
+    const distance = Math.floor(getNumberProperty(player,DISTANCE_PROPERTY));
+    const placed = getNumberProperty(player,PLACE_PROPERTY);
+    const badges = getOwnedBadges(player).length;
+    const bugs = getNumberProperty(player,BUG_REPORT_PROPERTY);
+    const ideas = getNumberProperty(player,IDEA_ADOPTION_PROPERTY);
+    const reports = getNumberProperty(player,APPROVED_GRIEF_REPORT_PROPERTY);
+    const form = new ActionFormData()
+        .title("統計")
+        .body(`現在のランク: ${rank}\\n総プレイ時間: ${playHours}時間\\n累計ログイン日数: ${loginDays}日\\n連続ログイン: ${streak}日\\n総移動距離: ${distance}m\\n総ブロック設置数: ${placed}個\\n獲得バッジ数: ${badges}個\\n\\nその他\\n不具合認証数: ${bugs}件\\nバッジ考案採用数: ${ideas}件\\n荒らし通報認証数: ${reports}件\\n\\n§7※累計ログイン日数は計測開始日以降の記録です。`)
+        .button("§0戻る");
+    await form.show(player);
+    return showMainMenu(player);
+}
+
 async function showMainMenu(player) {
     const isAdmin = player.hasTag(ADMIN_TAG);
 
@@ -1097,6 +1422,7 @@ async function showMainMenu(player) {
         .button("§0バッジ一覧")
         .button("§0表示設定")
         .button("§0バッジ図鑑")
+        .button("§0統計")
         .button("§0Discord連携")
         .button("§0Luminote 音楽設定");
 
@@ -1108,9 +1434,10 @@ async function showMainMenu(player) {
     if (res.selection === 0) return showOwnedBadges(player);
     if (res.selection === 1) return showDisplaySettings(player);
     if (res.selection === 2) return showEncyclopedia(player);
-    if (res.selection === 3) return showDiscordAuthForm(player);
-    if (res.selection === 4) return showLuminoteSettings(player);
-    if (isAdmin && res.selection === 5) return showAdminMenu(player);
+    if (res.selection === 3) return showStatistics(player);
+    if (res.selection === 4) return showDiscordAuthForm(player);
+    if (res.selection === 5) return showLuminoteSettings(player);
+    if (isAdmin && res.selection === 6) return showAdminMenu(player);
 }
 
 
@@ -1278,6 +1605,8 @@ async function showAdminMenu(player) {
         .title("管理者メニュー")
         .body("管理者向け機能を選択してください。")
         .button("§0バグ報告承認数を追加")
+        .button("§0バッジ考案採用数を追加")
+        .button("§0荒らし通報認証数を追加")
         .button("§0Discord連携を解除")
         .button("§0戻る");
 
@@ -1287,9 +1616,9 @@ async function showAdminMenu(player) {
     if (res.selection === 0) {
         return showBugReportPlayerList(player);
     }
-    if (res.selection === 1) {
-        return showDiscordUnlinkPlayerList(player);
-    }
+    if (res.selection === 1) return showManualCountPlayerList(player,"idea");
+    if (res.selection === 2) return showManualCountPlayerList(player,"report");
+    if (res.selection === 3) return showDiscordUnlinkPlayerList(player);
     return showMainMenu(player);
 }
 
@@ -1324,6 +1653,22 @@ async function showDiscordUnlinkPlayerList(admin) {
         admin.sendMessage(`§7${target.name} は現在Discord連携されていません。`);
     }
 
+    return showAdminMenu(admin);
+}
+
+async function showManualCountPlayerList(admin,kind) {
+    const players = world.getAllPlayers();
+    const title = kind === "idea" ? "バッジ考案採用数" : "荒らし通報認証数";
+    const form = new ActionFormData().title(title).body("追加するプレイヤーを選択してください。");
+    for (const target of players) form.button(`§0${target.name}`);
+    form.button("§0戻る");
+    const res = await form.show(admin);
+    if (res.canceled || res.selection === players.length) return showAdminMenu(admin);
+    const target = players[res.selection];
+    if (!target) return showAdminMenu(admin);
+    if (kind === "idea") updateIdeaAdoptionCount(target);
+    else updateApprovedGriefReportCount(target);
+    admin.sendMessage(`§a${target.name} の${title}を1件追加しました。`);
     return showAdminMenu(admin);
 }
 
@@ -1378,9 +1723,20 @@ world.afterEvents.itemUse.subscribe(event => {
     const player = event.source;
 
     if (!player || player.typeId !== "minecraft:player") return;
-    if (event.itemStack.typeId !== MENU_ITEM_ID) return;
     if (!player.isSneaking) return;
 
+    if (event.itemStack.typeId === SERVER_ADMIN_MENU_ITEM_ID) {
+        if (!isServerAdmin(player)) return;
+        system.run(() => {
+            showViolationAdminMenu(player).catch(error => {
+                console.warn(`[Badge] violation menu error: ${error}`);
+                player.sendMessage("§c違反点数メニューを開けませんでした。");
+            });
+        });
+        return;
+    }
+
+    if (event.itemStack.typeId !== MENU_ITEM_ID) return;
     system.run(() => {
         showMainMenu(player).catch(error => {
             console.warn(`[Badge] menu error: ${error}`);
@@ -1390,7 +1746,7 @@ world.afterEvents.itemUse.subscribe(event => {
 });
 
 world.afterEvents.playerPlaceBlock.subscribe(event => {
-    updatePlacedBlocks(event.player);
+    updatePlacedBlocks(event.player,event.block?.typeId);
     const typeId = event.block?.typeId;
     if (typeId === "minecraft:carved_pumpkin" || typeId === "minecraft:pumpkin") {
         const player = event.player;
@@ -1407,6 +1763,12 @@ world.afterEvents.playerPlaceBlock.subscribe(event => {
             }
         }, 1);
     }
+});
+
+world.afterEvents.playerBreakBlock.subscribe(event => {
+    const player = event.player;
+    const brokenType = event.brokenBlockPermutation?.type?.id ?? event.block?.typeId ?? "minecraft:unknown";
+    updateBrokenBlocks(player,brokenType);
 });
 
 world.afterEvents.itemCompleteUse.subscribe(event => {
@@ -1430,6 +1792,7 @@ system.runInterval(() => {
     for (const player of world.getAllPlayers()) {
         try {
             updatePlaytime(player);
+            checkViolationDecay(player);
             checkChristmasLogin(player);
             checkAllBadgeConditions(player);
             checkSantaEquipment(player);
