@@ -336,11 +336,14 @@ function setStringArrayProperty(player, property, array) {
 
 function getBlockCategory(typeId) {
     const id = String(typeId ?? "").replace(/^minecraft:/,"");
-    if (/(^|_)(log|wood|planks|hyphae|stem|leaves|stairs|slab|fence|fence_gate|door|trapdoor|button|pressure_plate|sign|hanging_sign|boat|chest_boat|mosaic)$/.test(id) || /^(bamboo_block|stripped_.*_(log|wood)|.*_planks)$/.test(id)) return "wood";
+    const woodPrefix = /^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_/;
+    const strippedWoodPrefix = /^stripped_(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|crimson|warped)_/;
+    if ((woodPrefix.test(id) || strippedWoodPrefix.test(id)) && /(log|wood|planks|stairs|slab|fence|fence_gate|door|trapdoor|button|pressure_plate|sign|hanging_sign|boat|chest_boat|mosaic)$/.test(id)) return "wood";
+    if (id === "bamboo_block" || id === "bamboo_mosaic") return "wood";
     if (/(^|_)(ore)$/.test(id) || id === "ancient_debris") return "ore";
     if (/(leaves|sapling|flower|tulip|orchid|allium|daisy|poppy|roots|fungus|mushroom|grass|fern|vine|cactus|bamboo|sugar_cane|seagrass|kelp|coral|azalea|moss|lily_pad|crop|wheat|carrots|potatoes|beetroots|pumpkin_stem|melon_stem)/.test(id)) return "plant";
     if (/(^|_)(dirt|grass_block|podzol|mycelium|coarse_dirt|rooted_dirt|mud|clay|sand|gravel|snow|ice|packed_ice|blue_ice|soul_sand|soul_soil)$/.test(id)) return "ground";
-    if (/(stone|cobblestone|deepslate|blackstone|brick|sandstone|quartz|prismarine|tuff|calcite|granite|diorite|andesite|basalt|end_stone|netherrack|obsidian|purpur|terracotta|concrete|wool|glass|copper|iron_block|gold_block|diamond_block|emerald_block|lapis_block|redstone_block|amethyst|candle|lantern|torch|banner|carpet)/.test(id)) return "stone";
+    if (/(stone|cobblestone|deepslate|blackstone|brick|sandstone|quartz|prismarine|tuff|calcite|granite|diorite|andesite|basalt|end_stone|netherrack|obsidian|purpur|copper|iron_block|gold_block|diamond_block|emerald_block|lapis_block|redstone_block|amethyst)/.test(id)) return "stone";
     if (/(glass|concrete|terracotta|wool|candle|lantern|torch|banner|carpet|glazed)/.test(id)) return "decor";
     return "other";
 }
@@ -1330,7 +1333,7 @@ async function showViolationHistory(admin,target,page) {
     for (let index=end;index>=start;index--) {
         const record = getViolationRecord(target,index);
         if (!record) continue;
-        const date = new Date(record.timestamp).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"});
+        const date = new Date(record.timestamp+9*60*60*1000).toISOString().replace("T"," ").slice(0,16);
         const delta = record.delta > 0 ? `+${record.delta}` : String(record.delta);
         lines.push(`§f#${record.id} §e${delta}点 §7${date}\n§f${record.description}\n§8操作: ${record.admin}`);
     }
@@ -1407,7 +1410,7 @@ async function showStatistics(player) {
     const reports = getNumberProperty(player,APPROVED_GRIEF_REPORT_PROPERTY);
     const form = new ActionFormData()
         .title("統計")
-        .body(`現在のランク: ${rank}\n総プレイ時間: ${playHours}時間\n累計ログイン日数: ${loginDays}日\n連続ログイン: ${streak}日\n総移動距離: ${distance}m\n総ブロック設置数: ${placed}個\n獲得バッジ数: ${badges}個\n\nその他\n不具合認証数: ${bugs}件\nバッジ考案採用数: ${ideas}件\n荒らし通報認証数: ${reports}件\n\n§7※累計ログイン日数は計測開始日以降の記録です。`)
+        .body(`現在のランク: ${rank}\n総プレイ時間: ${playHours}時間\n累計ログイン日数: ${loginDays}日\n連続ログイン: ${streak}日\n総移動距離: ${distance}m\n総ブロック設置数: ${placed}個\n獲得バッジ数: ${badges}個\n\nその他\n不具合認証数: ${bugs}件\nバッジ考案採用数: ${ideas}件\n荒らし通報認証数: ${reports}件\n\n§7※計測開始日より前にログインしているプレイヤーの記録を調べることはできません。`)
         .button("§0戻る");
     await form.show(player);
     return showMainMenu(player);
