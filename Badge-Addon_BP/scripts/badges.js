@@ -23,8 +23,8 @@ export const BADGES = [
 
     { id: "move-1", name: "旅の始まり", condition: "移動距離1,000ブロック", hidden: false },
     { id: "move-2", name: "旅人", condition: "移動距離10,000ブロック", hidden: false },
-    { id: "move-3", name: "世界を駆ける者", condition: "移動距離1,000,000ブロック", hidden: false },
     { id: "move-4", name: "果てなき旅路", condition: "移動距離100,000ブロック", hidden: false },
+    { id: "move-3", name: "世界を駆ける者", condition: "移動距離1,000,000ブロック", hidden: false },
 
     { id: "stamp-1", name: "スタンプ収集家 I", condition: "スタンプを3個集める", hidden: false },
     { id: "stamp-2", name: "スタンプ収集家 II", condition: "スタンプを5個集める", hidden: false },
