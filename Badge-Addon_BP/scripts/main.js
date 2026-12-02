@@ -30,7 +30,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v1.5.5";
+const VERSION = "v1.5.6";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -49,6 +49,9 @@ const BROKEN_PROPERTY = "badge:broken_blocks";
 const BLOCK_CATEGORY_PROPERTY = "badge:block_category_counts";
 const IDEA_ADOPTION_PROPERTY = "badge:idea_adoptions";
 const APPROVED_GRIEF_REPORT_PROPERTY = "badge:approved_grief_reports";
+const UNHEALTHY_BREAD_PROPERTY = "badge:unhealthy_bread_collection_v1";
+const BADGE_EARNED_AT_PROPERTY = "badge:earned_at_v1";
+const BADGE_MANAGEMENT_HISTORY_PROPERTY = "badge:management_history_v1";
 const VIOLATION_POINTS_PROPERTY = "server:violation_points";
 const VIOLATION_LAST_ADD_PROPERTY = "server:violation_last_add";
 const VIOLATION_DECAY_PERIODS_PROPERTY = "server:violation_decay_periods";
@@ -67,6 +70,32 @@ const XMAS_SNOWMAN_PROPERTY = "badge:xmas_snowman_count";
 const XMAS_START = "2026-12-01";
 const XMAS_END = "2026-12-25";
 
+const UNHEALTHY_BREAD_IDS = new Set([
+    "neta:pan_003","neta:pan_015","neta:pan_025","neta:pan_028","neta:pan_030","neta:pan_031","neta:pan_045","neta:pan_046","neta:pan_047","neta:pan_052","neta:pan_056","neta:pan_071","neta:pan_073","neta:pan_082","neta:pan_084","neta:pan_088","neta:pan_101","neta:pan_114","neta:pan_116","neta:pan_118","neta:pan_120","neta:pan_134","neta:pan_137","neta:pan_138","neta:pan_139","neta:pan_141","neta:pan_151","neta:pan_164","neta:pan_165","neta:pan_166","neta:pan_175","neta:pan_178","neta:pan_181","neta:pan_182","neta:pan_190","neta:pan_193","neta:pan_195","neta:pan_196","neta:pan_198","neta:pan_199","neta:pan_200","neta:pan_216","neta:pan_223","neta:pan_227","neta:pan_229","neta:pan_239","neta:pan_240","neta:pan_243","neta:pan_203","neta:pan_211","neta:pan_222","neta:pan_220","neta:pan_279"
+]);
+
+const IDEA_BADGE_TIERS = [
+    { id: "idea-1", threshold: 1 },
+    { id: "idea-2", threshold: 5 },
+    { id: "idea-3", threshold: 10 },
+    { id: "idea-4", threshold: 15 },
+    { id: "idea-5", threshold: 30 }
+];
+
+const GRIEF_BADGE_TIERS = [
+    { id: "grief-1", threshold: 1 },
+    { id: "grief-2", threshold: 5 },
+    { id: "grief-3", threshold: 10 },
+    { id: "grief-4", threshold: 15 },
+    { id: "grief-5", threshold: 30 }
+];
+
+const MANAGED_BADGE_IDS = new Set([
+    "idea-1","idea-2","idea-3","idea-4","idea-5",
+    "grief-1","grief-2","grief-3","grief-4","grief-5",
+    "unhealthy","server-head"
+]);
+
 const BADGE_TIERS = [
     ["play-1", "play-2", "play-3", "play-4", "play-5", "play-6", "play-7"],
     ["days-1", "days-2", "days-3", "days-4", "days-5", "days-6"],
@@ -76,7 +105,9 @@ const BADGE_TIERS = [
     ["stamp-1", "stamp-2", "stamp-3", "stamp-4"],
     ["secret-cmd-1", "secret-cmd-2", "secret-cmd-3", "secret-cmd-4", "secret-cmd-5", "secret-cmd-master"],
     ["bug-1", "bug-2", "bug-3"],
-    ["collect-1", "collect-2", "collect-3"]
+    ["collect-1", "collect-2", "collect-3"],
+    ["idea-1", "idea-2", "idea-3", "idea-4", "idea-5"],
+    ["grief-1", "grief-2", "grief-3", "grief-4", "grief-5"]
 ];
 
 const tagFor = id => `${BADGE_PREFIX}${id}`;
@@ -334,6 +365,31 @@ function setStringArrayProperty(player, property, array) {
     );
 }
 
+function getJsonObjectProperty(player,property) {
+    const raw = player.getDynamicProperty(property);
+    if (typeof raw !== "string") return {};
+    try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function setBadgeEarnedAt(player,badgeId,timestamp) {
+    if (!MANAGED_BADGE_IDS.has(badgeId)) return;
+    const data = getJsonObjectProperty(player,BADGE_EARNED_AT_PROPERTY);
+    data[badgeId] = timestamp;
+    player.setDynamicProperty(BADGE_EARNED_AT_PROPERTY,JSON.stringify(data));
+}
+
+function appendBadgeManagementHistory(player,entry) {
+    const history = getStringArrayProperty(player,BADGE_MANAGEMENT_HISTORY_PROPERTY);
+    history.push(entry);
+    if (history.length > 100) history.splice(0,history.length - 100);
+    player.setDynamicProperty(BADGE_MANAGEMENT_HISTORY_PROPERTY,JSON.stringify(history));
+}
+
 function getBlockCategory(typeId) {
     const id = String(typeId ?? "").replace(/^minecraft:/,"");
     const woodPrefix = /^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_/;
@@ -532,6 +588,7 @@ function awardBadge(player, id, notify = true) {
     if (ownsBadge(player, id)) return false;
 
     player.addTag(tagFor(id));
+    setBadgeEarnedAt(player,id,Date.now());
 
     if (notify) {
         const badge = BADGES.find(b => b.id === id);
@@ -873,14 +930,73 @@ function registerBread(player, itemStack) {
     }
 }
 
+function checkCountTierBadges(player,kind) {
+    const property = kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY;
+    const tiers = kind === "idea" ? IDEA_BADGE_TIERS : GRIEF_BADGE_TIERS;
+    const count = getNumberProperty(player,property);
+    for (const tier of tiers) if (count >= tier.threshold) awardBadge(player,tier.id,true);
+}
+
+function syncCountTierBadges(player,kind,reason = "実績数の再判定",adminName = "system",allowRevoke = false) {
+    const tiers = kind === "idea" ? IDEA_BADGE_TIERS : GRIEF_BADGE_TIERS;
+    const count = getNumberProperty(player,kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY);
+    for (const tier of tiers) {
+        if (count >= tier.threshold) {
+            awardBadge(player,tier.id,true);
+        } else if (allowRevoke && ownsBadge(player,tier.id)) {
+            player.removeTag(tagFor(tier.id));
+            const earnedAt = getJsonObjectProperty(player,BADGE_EARNED_AT_PROPERTY);
+            delete earnedAt[tier.id];
+            player.setDynamicProperty(BADGE_EARNED_AT_PROPERTY,JSON.stringify(earnedAt));
+            appendBadgeManagementHistory(player,{type:"badge_revoked",badgeId:tier.id,reason,admin:adminName,at:Date.now()});
+            saveDisplayOrder(player,getDisplayOrder(player).filter(id => id !== tier.id));
+            refreshNameTag(player);
+        }
+    }
+}
+
 function updateIdeaAdoptionCount(player) {
     const count = getNumberProperty(player,IDEA_ADOPTION_PROPERTY)+1;
     player.setDynamicProperty(IDEA_ADOPTION_PROPERTY,count);
+    checkCountTierBadges(player,"idea");
 }
 
 function updateApprovedGriefReportCount(player) {
     const count = getNumberProperty(player,APPROVED_GRIEF_REPORT_PROPERTY)+1;
     player.setDynamicProperty(APPROVED_GRIEF_REPORT_PROPERTY,count);
+    checkCountTierBadges(player,"report");
+}
+
+function registerUnhealthyBread(player,itemStack) {
+    if (!itemStack || ownsBadge(player,"unhealthy") || !UNHEALTHY_BREAD_IDS.has(itemStack.typeId)) return;
+    const breads = getStringArrayProperty(player,UNHEALTHY_BREAD_PROPERTY);
+    if (!breads.includes(itemStack.typeId)) {
+        breads.push(itemStack.typeId);
+        setStringArrayProperty(player,UNHEALTHY_BREAD_PROPERTY,breads);
+    }
+    if ([...UNHEALTHY_BREAD_IDS].every(id => breads.includes(id))) awardBadge(player,"unhealthy",true);
+}
+
+function checkPlayerHeadBadge(player) {
+    if (ownsBadge(player,"server-head")) return;
+    try {
+        const equipment = player.getComponent("minecraft:equippable");
+        const head = equipment?.getEquipment(EquipmentSlot.Head);
+        if (head?.typeId === "minecraft:player_head") awardBadge(player,"server-head",true);
+    } catch (error) {
+        console.warn(`[Badge] player head check failed: ${error}`);
+    }
+}
+
+function applyCountAdjustment(admin,target,kind,delta,reason) {
+    const property = kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY;
+    const before = getNumberProperty(target,property);
+    const after = before + delta;
+    if (after < 0) return false;
+    target.setDynamicProperty(property,after);
+    syncCountTierBadges(target,kind,reason,admin.name,true);
+    appendBadgeManagementHistory(target,{type:"count_adjustment",kind,before,delta,after,reason,admin:admin.name,at:Date.now()});
+    return true;
 }
 
 function updateBugReportCount(player) {
@@ -905,6 +1021,8 @@ function checkCollectionBadges(player) {
 }
 
 function checkAllBadgeConditions(player) {
+    checkCountTierBadges(player,"idea");
+    checkCountTierBadges(player,"report");
     checkStampBadges(player);
     checkChristmasPresent(player);
     checkChristmasStar(player);
@@ -1608,20 +1726,19 @@ async function showAdminMenu(player) {
         .title("管理者メニュー")
         .body("管理者向け機能を選択してください。")
         .button("§0バグ報告承認数を追加")
-        .button("§0バッジ考案採用数を追加")
-        .button("§0荒らし通報認証数を追加")
+        .button("§0バッジ考案採用数を管理")
+        .button("§0荒らし通報認証数を管理")
+        .button("§0バッジを手動付与")
         .button("§0Discord連携を解除")
         .button("§0戻る");
 
     const res = await form.show(player);
     if (res.canceled) return;
-
-    if (res.selection === 0) {
-        return showBugReportPlayerList(player);
-    }
+    if (res.selection === 0) return showBugReportPlayerList(player);
     if (res.selection === 1) return showManualCountPlayerList(player,"idea");
     if (res.selection === 2) return showManualCountPlayerList(player,"report");
-    if (res.selection === 3) return showDiscordUnlinkPlayerList(player);
+    if (res.selection === 3) return showManualBadgeGrantPlayerList(player);
+    if (res.selection === 4) return showDiscordUnlinkPlayerList(player);
     return showMainMenu(player);
 }
 
@@ -1662,16 +1779,95 @@ async function showDiscordUnlinkPlayerList(admin) {
 async function showManualCountPlayerList(admin,kind) {
     const players = world.getAllPlayers();
     const title = kind === "idea" ? "バッジ考案採用数" : "荒らし通報認証数";
-    const form = new ActionFormData().title(title).body("追加するプレイヤーを選択してください。");
+    const form = new ActionFormData().title(title).body("管理するプレイヤーを選択してください。");
+    for (const target of players) form.button(`§0${target.name} (${getNumberProperty(target,kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY)})`);
+    form.button("§0戻る");
+    const res = await form.show(admin);
+    if (res.canceled || res.selection === players.length) return showAdminMenu(admin);
+    const target = players[res.selection];
+    if (!target) return showAdminMenu(admin);
+    return showCountManagementMenu(admin,target,kind);
+}
+
+async function showCountManagementMenu(admin,target,kind) {
+    const property = kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY;
+    const title = kind === "idea" ? "バッジ考案採用数" : "荒らし通報認証数";
+    const count = getNumberProperty(target,property);
+    const form = new ActionFormData().title(title).body(`${target.name}\n現在の数値: ${count}`).button("§0数値を増減する").button("§0修正履歴を見る").button("§0戻る");
+    const res = await form.show(admin);
+    if (res.canceled || res.selection === 2) return showAdminMenu(admin);
+    if (res.selection === 0) return showCountAdjustmentForm(admin,target,kind);
+    return showCountAdjustmentHistory(admin,target,kind);
+}
+
+async function showCountAdjustmentForm(admin,target,kind) {
+    const title = kind === "idea" ? "バッジ考案採用数の修正" : "荒らし通報認証数の修正";
+    const form = new ModalFormData().title(title).textField("増減値（例: 5 / -3）","1").textField("修正理由","理由を入力");
+    const res = await form.show(admin);
+    if (res.canceled) return showCountManagementMenu(admin,target,kind);
+    const rawDelta = String(res.formValues?.[0] ?? "").trim();
+    const reason = String(res.formValues?.[1] ?? "").trim();
+    if (!/^[+-]?\d+$/.test(rawDelta) || Number(rawDelta) === 0 || !reason) {
+        admin.sendMessage("§c増減値は0以外の整数、修正理由は必須です。");
+        return showCountManagementMenu(admin,target,kind);
+    }
+    const delta = Number(rawDelta);
+    if (!applyCountAdjustment(admin,target,kind,delta,reason)) {
+        admin.sendMessage("§c数値が0未満になるため修正できません。");
+        return showCountManagementMenu(admin,target,kind);
+    }
+    const property = kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY;
+    admin.sendMessage(`§a${target.name} の数値を ${getNumberProperty(target,property)} に変更しました。`);
+    target.sendMessage(`§e実績数が管理者によって修正されました。現在の数値: ${getNumberProperty(target,property)}`);
+    return showCountManagementMenu(admin,target,kind);
+}
+
+async function showCountAdjustmentHistory(admin,target,kind) {
+    const history = getStringArrayProperty(target,BADGE_MANAGEMENT_HISTORY_PROPERTY).filter(entry => entry && (entry.kind === kind || (entry.type === "badge_revoked" && ((kind === "idea" && String(entry.badgeId).startsWith("idea-")) || (kind === "report" && String(entry.badgeId).startsWith("grief-"))))));
+    const lines = history.slice(-10).reverse().map(entry => {
+        const date = new Date(Number(entry.at) || 0).toISOString().replace("T"," ").slice(0,19);
+        if (entry.type === "count_adjustment") return `${date}\n${entry.before} ${entry.delta >= 0 ? "+" : ""}${entry.delta} = ${entry.after}\n理由: ${entry.reason}\n管理者: ${entry.admin}`;
+        return `${date}\n${entry.badgeId} を解除\n理由: ${entry.reason}\n管理者: ${entry.admin}`;
+    });
+    const body = lines.length ? lines.join("\n\n") : "修正履歴はありません。";
+    const form = new ActionFormData().title("実績修正履歴").body(body).button("§0戻る");
+    await form.show(admin);
+    return showCountManagementMenu(admin,target,kind);
+}
+
+async function showManualBadgeGrantPlayerList(admin) {
+    const players = world.getAllPlayers();
+    const form = new ActionFormData().title("バッジ手動付与").body("付与対象のプレイヤーを選択してください。");
     for (const target of players) form.button(`§0${target.name}`);
     form.button("§0戻る");
     const res = await form.show(admin);
     if (res.canceled || res.selection === players.length) return showAdminMenu(admin);
     const target = players[res.selection];
     if (!target) return showAdminMenu(admin);
-    if (kind === "idea") updateIdeaAdoptionCount(target);
-    else updateApprovedGriefReportCount(target);
-    admin.sendMessage(`§a${target.name} の${title}を1件追加しました。`);
+    return showManualBadgeGrantList(admin,target);
+}
+
+async function showManualBadgeGrantList(admin,target) {
+    const available = BADGES.filter(badge => !ownsBadge(target,badge.id));
+    const form = new ActionFormData().title("付与するバッジ").body(`${target.name} に付与するバッジを選択してください。`);
+    for (const badge of available) form.button(`§0${glyphFor(badge.id)} ${badge.name}`);
+    form.button("§0戻る");
+    const res = await form.show(admin);
+    if (res.canceled || res.selection === available.length) return showAdminMenu(admin);
+    const badge = available[res.selection];
+    if (!badge) return showAdminMenu(admin);
+    const reasonForm = new ModalFormData().title("手動付与理由").textField("付与理由（必須）","理由を入力");
+    const reasonRes = await reasonForm.show(admin);
+    if (reasonRes.canceled) return showManualBadgeGrantList(admin,target);
+    const reason = String(reasonRes.formValues?.[0] ?? "").trim();
+    if (!reason) {
+        admin.sendMessage("§c付与理由を入力してください。");
+        return showManualBadgeGrantList(admin,target);
+    }
+    if (awardBadge(target,badge.id,true)) {
+        appendBadgeManagementHistory(target,{type:"manual_grant",badgeId:badge.id,reason,admin:admin.name,at:Date.now()});
+        admin.sendMessage(`§a${target.name} に「${badge.name}」を付与しました。`);
+    }
     return showAdminMenu(admin);
 }
 
@@ -1781,6 +1977,7 @@ world.afterEvents.itemCompleteUse.subscribe(event => {
 
     registerBread(player, event.itemStack);
     registerChristmasBread(player, event.itemStack);
+    registerUnhealthyBread(player,event.itemStack);
 });
 
 system.runInterval(() => {
@@ -1799,6 +1996,7 @@ system.runInterval(() => {
             checkChristmasLogin(player);
             checkAllBadgeConditions(player);
             checkSantaEquipment(player);
+            checkPlayerHeadBadge(player);
             syncOperatorBadge(player);
             refreshNameTag(player);
         } catch (error) {
