@@ -30,7 +30,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v2.0.1";
+const VERSION = "v2.0.2";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -762,18 +762,42 @@ function updateMovementDistance() {
 function saveMovementDistances() {
     for (const player of world.getAllPlayers()) {
         const pending = pendingDistances.get(player.id) ?? 0;
-        if (pending <= 0) continue;
+        if (pending > 0) {
+            const total = getNumberProperty(player, DISTANCE_PROPERTY) + pending;
+            player.setDynamicProperty(DISTANCE_PROPERTY, total);
+            pendingDistances.set(player.id, 0);
+            if (total >= 1000) awardBadge(player, "move-1");
+            if (total >= 10000) awardBadge(player, "move-2");
+            if (total >= 100000) awardBadge(player, "move-4");
+            if (total >= 1000000) awardBadge(player, "move-3");
+        }
+        checkMovementAndPlacementBadges(player);
+    }
+}
 
-        const total =
-            getNumberProperty(player, DISTANCE_PROPERTY) + pending;
+function revokeConditionBadge(player,id,reason) {
+    if (!ownsBadge(player,id)) return false;
+    player.removeTag(tagFor(id));
+    appendBadgeManagementHistory(player,{type:"badge_revoked",badgeId:id,reason,admin:"system",at:Date.now()});
+    const currentOrder = getDisplayOrder(player).filter(badgeId => badgeId !== id);
+    saveDisplayOrder(player,currentOrder);
+    refreshNameTag(player);
+    player.sendMessage(`§e条件を満たさなくなったため「${BADGES.find(b => b.id === id)?.name ?? id}」バッジが解除されました。`);
+    return true;
+}
 
-        player.setDynamicProperty(DISTANCE_PROPERTY, total);
-        pendingDistances.set(player.id, 0);
-
-        if (total >= 1000) awardBadge(player, "move-1");
-        if (total >= 10000) awardBadge(player, "move-2");
-        if (total >= 100000) awardBadge(player, "move-4");
-        if (total >= 1000000) awardBadge(player, "move-3");
+function checkMovementAndPlacementBadges(player) {
+    const distance = getNumberProperty(player,DISTANCE_PROPERTY);
+    const placed = getNumberProperty(player,PLACE_PROPERTY);
+    const movementTiers = [{id:"move-1",threshold:1000},{id:"move-2",threshold:10000},{id:"move-4",threshold:100000},{id:"move-3",threshold:1000000}];
+    const placementTiers = [{id:"place-1",threshold:1},{id:"place-2",threshold:100},{id:"place-3",threshold:1000},{id:"place-4",threshold:10000},{id:"place-5",threshold:100000},{id:"place-6",threshold:1000000}];
+    for (const tier of movementTiers) {
+        if (distance >= tier.threshold) awardBadge(player,tier.id,false);
+        else revokeConditionBadge(player,tier.id,"移動距離が獲得条件を下回った");
+    }
+    for (const tier of placementTiers) {
+        if (placed >= tier.threshold) awardBadge(player,tier.id,false);
+        else revokeConditionBadge(player,tier.id,"設置数が獲得条件を下回った");
     }
 }
 
@@ -937,21 +961,11 @@ function checkCountTierBadges(player,kind) {
     for (const tier of tiers) if (count >= tier.threshold) awardBadge(player,tier.id,true);
 }
 
-function syncCountTierBadges(player,kind,reason = "実績数の再判定",adminName = "system",allowRevoke = false) {
+function syncCountTierBadges(player,kind) {
     const tiers = kind === "idea" ? IDEA_BADGE_TIERS : GRIEF_BADGE_TIERS;
     const count = getNumberProperty(player,kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY);
     for (const tier of tiers) {
-        if (count >= tier.threshold) {
-            awardBadge(player,tier.id,true);
-        } else if (allowRevoke && ownsBadge(player,tier.id)) {
-            player.removeTag(tagFor(tier.id));
-            const earnedAt = getJsonObjectProperty(player,BADGE_EARNED_AT_PROPERTY);
-            delete earnedAt[tier.id];
-            player.setDynamicProperty(BADGE_EARNED_AT_PROPERTY,JSON.stringify(earnedAt));
-            appendBadgeManagementHistory(player,{type:"badge_revoked",badgeId:tier.id,reason,admin:adminName,at:Date.now()});
-            saveDisplayOrder(player,getDisplayOrder(player).filter(id => id !== tier.id));
-            refreshNameTag(player);
-        }
+        if (count >= tier.threshold) awardBadge(player,tier.id,true);
     }
 }
 
@@ -981,18 +995,7 @@ function checkPlayerHeadBadge(player) {
     try {
         const equipment = player.getComponent("minecraft:equippable");
         const head = equipment?.getEquipment(EquipmentSlot.Head);
-        const isWearingPlayerHead = head?.typeId === "minecraft:player_head";
-        if (isWearingPlayerHead) {
-            awardBadge(player,"server-head",true);
-        } else if (ownsBadge(player,"server-head")) {
-            player.removeTag(tagFor("server-head"));
-            const earnedAt = getJsonObjectProperty(player,BADGE_EARNED_AT_PROPERTY);
-            delete earnedAt["server-head"];
-            player.setDynamicProperty(BADGE_EARNED_AT_PROPERTY,JSON.stringify(earnedAt));
-            saveDisplayOrder(player,getDisplayOrder(player).filter(id => id !== "server-head"));
-            refreshNameTag(player);
-            player.sendMessage("§eプレイヤーヘッドを外したため「鯖主大量発生」バッジが解除されました。");
-        }
+        if (head?.typeId === "minecraft:player_head") awardBadge(player,"server-head",true);
     } catch (error) {
         console.warn(`[Badge] player head check failed: ${error}`);
     }
@@ -1004,7 +1007,7 @@ function applyCountAdjustment(admin,target,kind,delta,reason) {
     const after = before + delta;
     if (after < 0) return false;
     target.setDynamicProperty(property,after);
-    syncCountTierBadges(target,kind,reason,admin.name,true);
+    syncCountTierBadges(target,kind);
     appendBadgeManagementHistory(target,{type:"count_adjustment",kind,before,delta,after,reason,admin:admin.name,at:Date.now()});
     return true;
 }
