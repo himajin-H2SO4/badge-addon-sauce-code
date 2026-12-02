@@ -30,7 +30,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v2.0.0";
+const VERSION = "v2.0.1";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -978,11 +978,21 @@ function registerUnhealthyBread(player,itemStack) {
 }
 
 function checkPlayerHeadBadge(player) {
-    if (ownsBadge(player,"server-head")) return;
     try {
         const equipment = player.getComponent("minecraft:equippable");
         const head = equipment?.getEquipment(EquipmentSlot.Head);
-        if (head?.typeId === "minecraft:player_head") awardBadge(player,"server-head",true);
+        const isWearingPlayerHead = head?.typeId === "minecraft:player_head";
+        if (isWearingPlayerHead) {
+            awardBadge(player,"server-head",true);
+        } else if (ownsBadge(player,"server-head")) {
+            player.removeTag(tagFor("server-head"));
+            const earnedAt = getJsonObjectProperty(player,BADGE_EARNED_AT_PROPERTY);
+            delete earnedAt["server-head"];
+            player.setDynamicProperty(BADGE_EARNED_AT_PROPERTY,JSON.stringify(earnedAt));
+            saveDisplayOrder(player,getDisplayOrder(player).filter(id => id !== "server-head"));
+            refreshNameTag(player);
+            player.sendMessage("§eプレイヤーヘッドを外したため「鯖主大量発生」バッジが解除されました。");
+        }
     } catch (error) {
         console.warn(`[Badge] player head check failed: ${error}`);
     }
