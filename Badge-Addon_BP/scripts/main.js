@@ -1708,12 +1708,16 @@ async function showEncyclopedia(player) {
     }
 
     const badge = visible[res.selection];
+    const earnedAt = getJsonObjectProperty(player,BADGE_EARNED_AT_PROPERTY)[badge.id];
+    const earnedAtText = typeof earnedAt === "number"
+        ? `\n§7獲得日時: ${new Date(earnedAt).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})}`
+        : "";
 
     const detail = new ActionFormData()
         .title(badge.name)
         .body(
             `${ownedIds.has(badge.id) ? "§a獲得済み" : "§7未獲得"}
-§7条件: ${badge.condition}`
+§7条件: ${badge.condition}${earnedAtText}`
         )
         .button("§0戻る");
 
