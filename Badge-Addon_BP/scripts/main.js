@@ -30,7 +30,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v2.0.2";
+const VERSION = "v2.1.0";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
