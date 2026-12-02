@@ -61,4 +61,19 @@ export const BADGES = [
     { id: "op-former", name: "元OP", condition: "元OPとして認定", hidden: true },
 
     { id: "discord", name: "Discord連携", condition: "Discordで認証コードを連携する", hidden: false },
+
+    { id: "idea-1", name: "アイデアマン", condition: "採用されたバッジ案が1件", hidden: false },
+    { id: "idea-2", name: "ひらめきの持ち主", condition: "採用されたバッジ案が5件", hidden: false },
+    { id: "idea-3", name: "アイデアマスター", condition: "採用されたバッジ案が10件", hidden: false },
+    { id: "idea-4", name: "伝説の企画者", condition: "採用されたバッジ案が15件", hidden: false },
+    { id: "idea-5", name: "創造神", condition: "採用されたバッジ案が30件", hidden: false },
+
+    { id: "grief-1", name: "街の英雄", condition: "承認された荒らし通報が1件", hidden: false },
+    { id: "grief-2", name: "街の守護者", condition: "承認された荒らし通報が5件", hidden: false },
+    { id: "grief-3", name: "正義の番人", condition: "承認された荒らし通報が10件", hidden: false },
+    { id: "grief-4", name: "街の守り神", condition: "承認された荒らし通報が15件", hidden: false },
+    { id: "grief-5", name: "伝説の守護者", condition: "承認された荒らし通報が30件", hidden: false },
+
+    { id: "unhealthy", name: "不健康", condition: "危険なパン53種類をすべて食べる", hidden: true },
+    { id: "server-head", name: "鯖主大量発生", condition: "プレイヤーヘッドを頭に装備する", hidden: true },
 ];
