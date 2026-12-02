@@ -41,12 +41,12 @@ export const BADGES = [
     { id: "bread-master", name: "パンマスター", condition: "ネタパンアドオンのパンを100種類食べる", hidden: true },
 
     { id: "xmas-bread", name: "パンマスター・クリスマスver", condition: "クリスマスパン10種類をすべて食べる", hidden: false },
-    { id: "xmas-santa", name: "あなたがサンタ?", condition: "指定されたサンタ装備4部位をすべて着る", hidden: false },
+    { id: "xmas-santa", name: "あなたがサンタ?", condition: "指定されたサンタ装備をすべて着る", hidden: false },
     { id: "xmas-present", name: "プレゼントをどうぞ", condition: "プレゼントボックスを10個すべて見つける", hidden: false },
-    { id: "xmas-visitor", name: "聖夜の訪問者", condition: "2026年12月1日～25日にログインする", hidden: false },
-    { id: "xmas-blessing", name: "聖夜の祝福", condition: "2026年12月25日にログインする", hidden: false },
+    { id: "xmas-visitor", name: "聖夜の訪問者", condition: "12月1日～25日にログインする", hidden: false },
+    { id: "xmas-blessing", name: "聖夜の祝福", condition: "12月25日にログインする", hidden: true },
     { id: "xmas-snowman", name: "雪だるま職人", condition: "イベント期間中にスノーゴーレムを5体召喚する", hidden: false },
-    { id: "xmas-star", name: "お星さま", condition: "cevent_star タグを所持する", hidden: false },
+    { id: "xmas-star", name: "お星さま", condition: "イベントエリアのクリスマスツリーのてっぺんに登る", hidden: true },
 
     { id: "bug-1", name: "バグハンター I", condition: "不具合報告が1件承認される", hidden: true },
     { id: "bug-2", name: "バグハンター II", condition: "不具合報告が3件承認される", hidden: true },
@@ -62,18 +62,18 @@ export const BADGES = [
 
     { id: "discord", name: "Discord連携", condition: "Discordで認証コードを連携する", hidden: false },
 
-    { id: "idea-1", name: "アイデアマン", condition: "採用されたバッジ案が1件", hidden: false },
-    { id: "idea-2", name: "ひらめきの持ち主", condition: "採用されたバッジ案が5件", hidden: false },
-    { id: "idea-3", name: "アイデアマスター", condition: "採用されたバッジ案が10件", hidden: false },
-    { id: "idea-4", name: "伝説の企画者", condition: "採用されたバッジ案が15件", hidden: false },
-    { id: "idea-5", name: "創造神", condition: "採用されたバッジ案が30件", hidden: false },
+    { id: "idea-1", name: "アイデアマン", condition: "採用されたバッジ案が1件", hidden: true },
+    { id: "idea-2", name: "ひらめきの持ち主", condition: "採用されたバッジ案が5件", hidden: true },
+    { id: "idea-3", name: "アイデアマスター", condition: "採用されたバッジ案が10件", hidden: true },
+    { id: "idea-4", name: "伝説の企画者", condition: "採用されたバッジ案が15件", hidden: true },
+    { id: "idea-5", name: "創造神", condition: "採用されたバッジ案が30件", hidden: true },
 
-    { id: "grief-1", name: "街の英雄", condition: "承認された荒らし通報が1件", hidden: false },
-    { id: "grief-2", name: "街の守護者", condition: "承認された荒らし通報が5件", hidden: false },
-    { id: "grief-3", name: "正義の番人", condition: "承認された荒らし通報が10件", hidden: false },
-    { id: "grief-4", name: "街の守り神", condition: "承認された荒らし通報が15件", hidden: false },
-    { id: "grief-5", name: "伝説の守護者", condition: "承認された荒らし通報が30件", hidden: false },
+    { id: "grief-1", name: "街の英雄", condition: "承認された荒らし通報が1件", hidden: true },
+    { id: "grief-2", name: "街の守護者", condition: "承認された荒らし通報が5件", hidden: true },
+    { id: "grief-3", name: "正義の番人", condition: "承認された荒らし通報が10件", hidden: true },
+    { id: "grief-4", name: "街の守り神", condition: "承認された荒らし通報が15件", hidden: true },
+    { id: "grief-5", name: "伝説の守護者", condition: "承認された荒らし通報が30件", hidden: true },
 
     { id: "unhealthy", name: "不健康", condition: "危険なパン53種類をすべて食べる", hidden: true },
-    { id: "server-head", name: "鯖主大量発生", condition: "プレイヤーヘッドを頭に装備する", hidden: true },
+    { id: "server-head", name: "鯖主大量発生", condition: "鯖主テクスチャのプレイヤーヘッドを頭に装備する", hidden: true },
 ];
