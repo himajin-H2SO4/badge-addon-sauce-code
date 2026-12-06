@@ -1,17 +1,29 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Badge-Addon RP",
+    "name": "Badge Add-on RP v3.0.0",
     "description": "Badge icons resource pack",
     "uuid": "c8e27d1a-5f43-4b91-a620-8d7e3f9a2146",
-    "version": [2,2,0],
-    "min_engine_version": [1,21,0]
+    "version": [
+      3,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      0
+    ]
   },
   "modules": [
     {
       "type": "resources",
       "uuid": "a7b91c3e-2d64-48f5-93e1-6c0d8a5b2174",
-      "version": [2,2,0]
+      "version": [
+        3,
+        0,
+        0
+      ]
     }
   ]
 }
