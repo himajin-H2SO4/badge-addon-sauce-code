@@ -1590,7 +1590,7 @@ async function showOwnedBadges(player) {
 
     const form = new ActionFormData()
         .title("所持バッジ一覧")
-        .body(`所持数: ${owned.length}個`));
+        .body(`所持数: ${owned.length}個`);
 
     for (const badge of owned) {
         form.button(`§0${glyphFor(badge.id)} ${badge.name}`);
