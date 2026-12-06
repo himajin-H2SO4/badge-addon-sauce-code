@@ -30,7 +30,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v2.1.1-beta.1";
+const VERSION = "v2.2.0-beta.1";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -1568,6 +1568,20 @@ async function showRanking(player) {
     return showRanking(player);
 }
 
+async function showRankManagementForTarget(admin,target) {
+    if (!admin.hasTag(ADMIN_TAG) && !isServerAdmin(admin)) return showAdminPlayerInfo(admin);
+    const current = getRankText(target).trim() || "なし";
+    const form = new ModalFormData().title("ランク管理").textField("設定するランク名（空欄で解除）",current === "なし" ? "" : current.replace(/^§.[[]|[]]§r$/g,""));
+    const result = await form.show(admin);
+    if (result.canceled) return showAdminPlayerInfo(admin);
+    const value = String(result.formValues?.[0] ?? "").trim();
+    for (const tag of target.getTags()) if (tag.startsWith("rank_")) target.removeTag(tag);
+    target.setDynamicProperty("badge:rank_display",value);
+    refreshNameTag(target);
+    admin.sendMessage(value ? "§a" + target.name + " のランクを更新しました。" : "§a" + target.name + " のランクを解除しました。");
+    return showAdminPlayerInfo(admin);
+}
+
 async function showAdminPlayerInfo(admin) {
     if (!admin.hasTag(ADMIN_TAG) && !isServerAdmin(admin)) return showMainMenu(admin);
     const players = world.getAllPlayers();
@@ -1591,7 +1605,7 @@ async function showAdminPlayerInfo(admin) {
     const selected = await detail.show(admin);
     if (selected.canceled || selected.selection === 3) return showAdminPlayerInfo(admin);
     if (selected.selection === 0) return showManualBadgeGrantList(admin,target);
-    if (selected.selection === 1) { admin.sendMessage("§eランク管理の既存画面は現在のコードに実装されていません。"); return showAdminPlayerInfo(admin); }
+    if (selected.selection === 1) return showRankManagementForTarget(admin,target);
     if (selected.selection === 2) { if (!isServerAdmin(admin)) { admin.sendMessage("§c違反ポイント管理の権限がありません。"); return showAdminPlayerInfo(admin); } return showViolationAdminMenu(admin); }
 }
 async function showStatistics(player) {
@@ -1607,7 +1621,7 @@ async function showStatistics(player) {
     const reports = getNumberProperty(player,APPROVED_GRIEF_REPORT_PROPERTY);
     const form = new ActionFormData()
         .title("統計")
-        .body(applyJapaneseCounterSpacing(player,`現在のランク: ${rank}\n総プレイ時間: ${playHours}時間\n累計ログイン日数: ${loginDays}日\n連続ログイン: ${streak}日\n総移動距離: ${distance}m\n総ブロック設置数: ${placed}個\n獲得バッジ数: ${badges}個\n\nその他\n不具合認証数: ${bugs}件\nバッジ考案採用数: ${ideas}件\n荒らし通報認証数: ${reports}件\n\n§7※計測開始日より前にログインしているプレイヤーの記録を調べることはできません。`))
+        .body(applyJapaneseCounterSpacing(player,`現在のランク: ${rank}\n総プレイ時間: ${playHours}時間\n累計ログイン日数: ${loginDays}日\n連続ログイン: ${streak}日\n総移動距離: ${distance}m\n総ブロック設置数: ${placed}個\n総ブロック破壊数: ${getNumberProperty(player,BROKEN_PROPERTY)}個\n獲得バッジ数: ${badges}個\n\nその他\n不具合認証数: ${bugs}件\nバッジ考案採用数: ${ideas}件\n荒らし通報認証数: ${reports}件\n\n§7※計測開始日より前にログインしているプレイヤーの記録を調べることはできません。`))
         .button("§0戻る");
     await form.show(player);
     return showMainMenu(player);
