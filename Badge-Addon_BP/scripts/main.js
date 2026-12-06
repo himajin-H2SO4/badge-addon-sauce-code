@@ -1725,35 +1725,57 @@ async function showStatistics(player) {
 
 async function showMainMenu(player) {
     const isAdmin = player.hasTag(ADMIN_TAG);
+    const hasLuminote = player.hasTag("luminote_installed");
 
     const form = new ActionFormData()
         .title("§dバッジメニュー")
         .body(`所持バッジ: ${getOwnedBadges(player).length}個`)
-        .button("§0バッジ一覧")
-        .button("§0表示設定")
-        .button("§0バッジ図鑑")
+        .button("§0バッジ")
         .button("§0統計")
         .button("§0ランキング")
         .button("§0プロフィール")
-        .button("§0Discord連携")
-        .button("§0Luminote 音楽設定");
+        .button("§0Discord連携");
 
-    if (isAdmin) form.button("§0管理者メニュー");
+    let luminoteIndex = -1;
+    let adminIndex = -1;
+
+    if (hasLuminote) {
+        luminoteIndex = 5;
+        form.button("§0Luminote 音楽設定");
+    }
+
+    if (isAdmin) {
+        adminIndex = hasLuminote ? 6 : 5;
+        form.button("§0管理者メニュー");
+    }
 
     const res = await form.show(player);
     if (res.canceled) return;
 
+    if (res.selection === 0) return showBadgeMenu(player);
+    if (res.selection === 1) return showStatistics(player);
+    if (res.selection === 2) return showRanking(player);
+    if (res.selection === 3) return showProfileMenu(player);
+    if (res.selection === 4) return showDiscordAuthForm(player);
+    if (luminoteIndex >= 0 && res.selection === luminoteIndex) return showLuminoteSettings(player);
+    if (adminIndex >= 0 && res.selection === adminIndex) return showAdminMenu(player);
+}
+
+async function showBadgeMenu(player) {
+    const form = new ActionFormData()
+        .title("バッジ")
+        .body("バッジ関連の機能を選択してください。")
+        .button("§0バッジ一覧")
+        .button("§0表示設定")
+        .button("§0バッジ図鑑")
+        .button("§0戻る");
+
+    const res = await form.show(player);
+    if (res.canceled || res.selection === 3) return showMainMenu(player);
     if (res.selection === 0) return showOwnedBadges(player);
     if (res.selection === 1) return showDisplaySettings(player);
     if (res.selection === 2) return showEncyclopedia(player);
-    if (res.selection === 3) return showStatistics(player);
-    if (res.selection === 4) return showRanking(player);
-    if (res.selection === 5) return showProfileMenu(player);
-    if (res.selection === 6) return showDiscordAuthForm(player);
-    if (res.selection === 7) return showLuminoteSettings(player);
-    if (isAdmin && res.selection === 8) return showAdminMenu(player);
 }
-
 
 async function showOwnedBadges(player) {
     const owned = getOwnedBadges(player);
@@ -1771,7 +1793,7 @@ async function showOwnedBadges(player) {
     const res = await form.show(player);
 
     if (res.canceled || res.selection === owned.length) {
-        return showMainMenu(player);
+        return showBadgeMenu(player);
     }
 }
 
