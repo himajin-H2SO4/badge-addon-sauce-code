@@ -28,7 +28,7 @@ import {
     HIDDEN_BADGE_SOUND
 } from "./config.js";
 
-import { BADGES } from "./badges.js";
+import { BADGES, BADGE_RARITIES } from "./badges.js";
 
 const VERSION = "v2.2.0-beta.1";
 
@@ -118,6 +118,12 @@ const glyphFor = id =>
     BADGE_ICONS[id] === undefined
         ? ""
         : String.fromCodePoint(BADGE_ICONS[id]);
+
+const getBadgeRarity = badge => BADGE_RARITIES[badge?.rarity] ?? BADGE_RARITIES.common ?? { name: String(badge?.rarity ?? "未設定"), color: "§7" };
+const getBadgeColor = badge => String(getBadgeRarity(badge).color ?? "§7");
+const formatBadgeIcon = badge => `${getBadgeColor(badge)}${glyphFor(badge.id)}§r`;
+const formatBadgeName = badge => `${getBadgeColor(badge)}${badge.name}§r`;
+const formatBadgeLabel = badge => `${formatBadgeIcon(badge)} ${formatBadgeName(badge)}`;
 
 function applyJapaneseCounterSpacing(player,text) {
     const value = String(text);
@@ -578,7 +584,7 @@ function refreshNameTag(player) {
             `${opIcon}${player.name}${getRankText(player)}`;
 
         const order = getDisplayOrder(player);
-        const secondLine = order.map(glyphFor).join(" ");
+        const secondLine = order.map(id => { const badge = BADGES.find(item => item.id === id); return badge ? formatBadgeIcon(badge) : glyphFor(id); }).join(" ");
 
         const nextNameTag = secondLine
             ? `${firstLine}
@@ -604,7 +610,7 @@ function awardBadge(player, id, notify = true) {
         const badge = BADGES.find(b => b.id === id);
 
         player.sendMessage(
-            `§aバッジを獲得しました! §r${glyphFor(id)} §f${badge.name}`
+            `§aバッジを獲得しました! §r${formatBadgeLabel(badge)}`
         );
 
         playBadgeSound(player, id);
@@ -1785,7 +1791,7 @@ async function showOwnedBadges(player) {
         .body(`所持数: ${owned.length}個`);
 
     for (const badge of owned) {
-        form.button(`§0${glyphFor(badge.id)} ${badge.name}`);
+        form.button(formatBadgeLabel(badge));
     }
 
     form.button("§0戻る");
@@ -1808,7 +1814,7 @@ async function showDisplaySettings(player) {
 
     for (const badge of owned) {
         form.button(
-            `${selected.includes(badge.id) ? "§a[表示] " : "§7[非表示] "}${glyphFor(badge.id)} §0${badge.name}`
+            `${selected.includes(badge.id) ? "§a[表示] " : "§7[非表示] "}§r${formatBadgeLabel(badge)}`
         );
     }
 
@@ -1855,7 +1861,7 @@ async function showReorderMenu(player) {
 
     for (let i = 0; i < order.length; i++) {
         const badge = BADGES.find(b => b.id === order[i]);
-        form.button(`§0${i + 1}. ${glyphFor(order[i])} ${badge?.name ?? order[i]}`);
+        form.button(`§0${i + 1}. ${badge ? formatBadgeLabel(badge) : glyphFor(order[i])}`);
     }
 
     form.button("§0戻る");
@@ -1910,7 +1916,7 @@ async function showEncyclopedia(player) {
 
     for (const badge of visible) {
         form.button(
-            `§0${ownedIds.has(badge.id) ? "[獲得済み] " : "[未獲得] "}${badge.name}`
+            `§0${ownedIds.has(badge.id) ? "[獲得済み] " : "[未獲得] "}§r${formatBadgeName(badge)}`
         );
     }
 
@@ -1932,6 +1938,7 @@ async function showEncyclopedia(player) {
         .title(badge.name)
         .body(
             applyJapaneseCounterSpacing(player,`${ownedIds.has(badge.id) ? "§a獲得済み" : "§7未獲得"}
+§7レア度: ${getBadgeRarity(badge).name ?? badge.rarity}
 §7条件: ${badge.condition}${earnedAtText}`)
         )
         .button("§0戻る");
