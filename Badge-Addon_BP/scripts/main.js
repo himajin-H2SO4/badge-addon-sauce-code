@@ -1571,7 +1571,8 @@ async function showRanking(player) {
 async function showRankManagementForTarget(admin,target) {
     if (!admin.hasTag(ADMIN_TAG) && !isServerAdmin(admin)) return showAdminPlayerInfo(admin);
     const current = getRankText(target).trim() || "なし";
-    const form = new ModalFormData().title("ランク管理").textField("設定するランク名（空欄で解除）",current === "なし" ? "" : current.replace(/^§.[[]|[]]§r$/g,""));
+    const currentValue = current === "なし" ? "" : current.substring(current.indexOf("[") + 1,current.lastIndexOf("]"));
+    const form = new ModalFormData().title("ランク管理").textField("設定するランク名（空欄で解除）",currentValue);
     const result = await form.show(admin);
     if (result.canceled) return showAdminPlayerInfo(admin);
     const value = String(result.formValues?.[0] ?? "").trim();
@@ -1582,6 +1583,16 @@ async function showRankManagementForTarget(admin,target) {
     return showAdminPlayerInfo(admin);
 }
 
+async function showViolationTargetMenu(admin,target) {
+    if (!isServerAdmin(admin)) return showAdminPlayerInfo(admin);
+    const form = new ActionFormData().title("違反ポイント管理").body(target.name + " の現在の違反ポイント: " + getViolationPoints(target) + "点").button("§0違反点数を追加").button("§0違反履歴を確認").button("§0記録を取り消す").button("§0手動で減点").button("§0戻る");
+    const result = await form.show(admin);
+    if (result.canceled || result.selection === 4) return showAdminPlayerInfo(admin);
+    if (result.selection === 0) return showViolationAddForm(admin,target);
+    if (result.selection === 1) return showViolationHistory(admin,target,0);
+    if (result.selection === 2) return showViolationCancelList(admin,target);
+    if (result.selection === 3) return showViolationReduceForm(admin,target);
+}
 async function showAdminPlayerInfo(admin) {
     if (!admin.hasTag(ADMIN_TAG) && !isServerAdmin(admin)) return showMainMenu(admin);
     const players = world.getAllPlayers();
@@ -1606,7 +1617,7 @@ async function showAdminPlayerInfo(admin) {
     if (selected.canceled || selected.selection === 3) return showAdminPlayerInfo(admin);
     if (selected.selection === 0) return showManualBadgeGrantList(admin,target);
     if (selected.selection === 1) return showRankManagementForTarget(admin,target);
-    if (selected.selection === 2) { if (!isServerAdmin(admin)) { admin.sendMessage("§c違反ポイント管理の権限がありません。"); return showAdminPlayerInfo(admin); } return showViolationAdminMenu(admin); }
+    if (selected.selection === 2) { if (!isServerAdmin(admin)) { admin.sendMessage("§c違反ポイント管理の権限がありません。"); return showAdminPlayerInfo(admin); } return showViolationTargetMenu(admin,target); }
 }
 async function showStatistics(player) {
     const rank = getRankText(player).trim() || "なし";
