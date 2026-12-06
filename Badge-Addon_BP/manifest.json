@@ -4,7 +4,7 @@
     "name": "Badge Add-on BP",
     "description": "特定の条件を達成することで獲得できるバッジを追加するアドオンです。\n作者:H2SO49328 Discord: himajin.net",
     "uuid": "c6b9bd43-0784-4657-9515-318ed84c777c",
-    "version": [2,1,0],
+    "version": [2,1,1],
     "min_engine_version": [1,21,0]
   },
   "modules": [
@@ -12,7 +12,7 @@
       "type": "script",
       "language": "javascript",
       "uuid": "756e879c-da4e-4e29-bb0f-6a82b1d77a73",
-      "version": [2,1,0],
+      "version": [2,1,1],
       "entry": "scripts/main.js"
     }
   ],
@@ -27,7 +27,7 @@
     },
     {
       "uuid": "c8e27d1a-5f43-4b91-a620-8d7e3f9a2146",
-      "version": [2,1,0]
+      "version": [2,1,1]
     }
   ]
 }
