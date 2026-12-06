@@ -1843,7 +1843,7 @@ async function showDisplaySettings(player) {
         return showReorderMenu(player);
     }
 
-    return showMainMenu(player);
+    return showBadgeMenu(player);
 }
 
 async function showReorderMenu(player) {
@@ -1919,7 +1919,7 @@ async function showEncyclopedia(player) {
     const res = await form.show(player);
 
     if (res.canceled || res.selection === visible.length) {
-        return showMainMenu(player);
+        return showBadgeMenu(player);
     }
 
     const badge = visible[res.selection];
