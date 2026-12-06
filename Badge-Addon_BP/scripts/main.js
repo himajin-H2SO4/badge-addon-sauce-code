@@ -1538,6 +1538,62 @@ async function showViolationCancelList(admin,target) {
     return showViolationAdminMenu(admin);
 }
 
+function formatJSTTimestamp(timestamp) {
+    if (typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp <= 0) return "未記録";
+    return new Date(timestamp + 9 * 60 * 60 * 1000).toISOString().replace("T"," ").slice(0,19);
+}
+
+async function showRanking(player) {
+    const online = world.getAllPlayers();
+    const categories = [
+        {label:"プレイ時間",property:PLAYTIME_PROPERTY,unit:"秒",format:value=>Math.floor(value / 3600) + "時間"},
+        {label:"累計ログイン日数",property:LOGIN_DAYS_PROPERTY,unit:"日",format:value=>value + "日"},
+        {label:"ブロック設置数",property:PLACE_PROPERTY,unit:"個",format:value=>value.toLocaleString("ja-JP") + "個"},
+        {label:"ブロック破壊数",property:BROKEN_PROPERTY,unit:"個",format:value=>value.toLocaleString("ja-JP") + "個"},
+        {label:"移動距離",property:DISTANCE_PROPERTY,unit:"m",format:value=>Math.floor(value).toLocaleString("ja-JP") + "m"},
+        {label:"獲得バッジ数",property:null,unit:"個",format:value=>value + "個",get:target=>getOwnedBadges(target).length}
+    ];
+    const menu = new ActionFormData().title("ランキング").body("現在オンラインのプレイヤーを対象にした順位です。");
+    for (const category of categories) menu.button("§0" + category.label);
+    menu.button("§0戻る");
+    const result = await menu.show(player);
+    if (result.canceled || result.selection === categories.length) return showMainMenu(player);
+    const category = categories[result.selection];
+    const rows = online.map(target=>({name:target.name,value:category.get ? category.get(target) : getNumberProperty(target,category.property)})).sort((a,b)=>b.value-a.value || a.name.localeCompare(b.name,"ja"));
+    const lines = rows.slice(0,15).map((row,index)=>(index+1)+"位 " + row.name + " : " + category.format(row.value));
+    const ownIndex = rows.findIndex(row=>row.name === player.name);
+    if (ownIndex >= 15) lines.push("", "あなたの順位: " + (ownIndex+1) + "位", "基準値: " + category.format(rows[ownIndex].value));
+    const detail = new ActionFormData().title(category.label).body(lines.length ? lines.join("\n") : "対象プレイヤーがいません。").button("§0戻る");
+    await detail.show(player);
+    return showRanking(player);
+}
+
+async function showAdminPlayerInfo(admin) {
+    if (!admin.hasTag(ADMIN_TAG) && !isServerAdmin(admin)) return showMainMenu(admin);
+    const players = world.getAllPlayers();
+    const form = new ActionFormData().title("プレイヤー情報").body("現在オンラインのプレイヤーを選択してください。");
+    for (const target of players) form.button("§0" + target.name);
+    form.button("§0戻る");
+    const result = await form.show(admin);
+    if (result.canceled || result.selection === players.length) return showAdminMenu(admin);
+    const target = players[result.selection];
+    if (!target) return showAdminPlayerInfo(admin);
+    const badges = getOwnedBadges(target).length;
+    const rank = getRankText(target).trim() || "なし";
+    const playtime = getNumberProperty(target,PLAYTIME_PROPERTY);
+    const loginDays = getNumberProperty(target,LOGIN_DAYS_PROPERTY);
+    const placed = getNumberProperty(target,PLACE_PROPERTY);
+    const broken = getNumberProperty(target,BROKEN_PROPERTY);
+    const distance = getNumberProperty(target,DISTANCE_PROPERTY);
+    const lastLogin = target.getDynamicProperty(LAST_LOGIN_PROPERTY) || "未記録";
+    const body = ["プレイヤー名: " + target.name,"プレイヤーID: " + target.id,"状態: オンライン","最終ログイン日: " + lastLogin,"ランク: " + rank,"プレイ時間: " + Math.floor(playtime/3600) + "時間","累計ログイン日数: " + loginDays + "日","設置数: " + placed.toLocaleString("ja-JP") + "個","破壊数: " + broken.toLocaleString("ja-JP") + "個","移動距離: " + Math.floor(distance).toLocaleString("ja-JP") + "m","獲得バッジ数: " + badges + "個"].join("\n");
+    const detail = new ActionFormData().title("プレイヤー情報").body(body).button("§0バッジ管理").button("§0ランク管理").button("§0違反ポイント管理").button("§0戻る");
+    const selected = await detail.show(admin);
+    if (selected.canceled || selected.selection === 3) return showAdminPlayerInfo(admin);
+    if (selected.selection === 0) return showManualBadgeGrantList(admin,target);
+    if (selected.selection === 1) { admin.sendMessage("§eランク管理の既存画面は現在のコードに実装されていません。"); return showAdminPlayerInfo(admin); }
+    if (selected.selection === 2) { if (!isServerAdmin(admin)) { admin.sendMessage("§c違反ポイント管理の権限がありません。"); return showAdminPlayerInfo(admin); } return showViolationAdminMenu(admin); }
+}
 async function showStatistics(player) {
     const rank = getRankText(player).trim() || "なし";
     const playHours = Math.floor(getNumberProperty(player,PLAYTIME_PROPERTY)/3600);
@@ -1567,6 +1623,7 @@ async function showMainMenu(player) {
         .button("§0表示設定")
         .button("§0バッジ図鑑")
         .button("§0統計")
+        .button("§0ランキング")
         .button("§0Discord連携")
         .button("§0Luminote 音楽設定");
 
@@ -1579,9 +1636,10 @@ async function showMainMenu(player) {
     if (res.selection === 1) return showDisplaySettings(player);
     if (res.selection === 2) return showEncyclopedia(player);
     if (res.selection === 3) return showStatistics(player);
-    if (res.selection === 4) return showDiscordAuthForm(player);
-    if (res.selection === 5) return showLuminoteSettings(player);
-    if (isAdmin && res.selection === 6) return showAdminMenu(player);
+    if (res.selection === 4) return showRanking(player);
+    if (res.selection === 5) return showDiscordAuthForm(player);
+    if (res.selection === 6) return showLuminoteSettings(player);
+    if (isAdmin && res.selection === 7) return showAdminMenu(player);
 }
 
 
@@ -1752,6 +1810,7 @@ async function showAdminMenu(player) {
     const form = new ActionFormData()
         .title("管理者メニュー")
         .body("管理者向け機能を選択してください。")
+        .button("§0プレイヤー情報")
         .button("§0バグ報告承認数を追加")
         .button("§0バッジ考案採用数を管理")
         .button("§0荒らし通報認証数を管理")
@@ -1761,11 +1820,12 @@ async function showAdminMenu(player) {
 
     const res = await form.show(player);
     if (res.canceled) return;
-    if (res.selection === 0) return showBugReportPlayerList(player);
-    if (res.selection === 1) return showManualCountPlayerList(player,"idea");
-    if (res.selection === 2) return showManualCountPlayerList(player,"report");
-    if (res.selection === 3) return showManualBadgeGrantPlayerList(player);
-    if (res.selection === 4) return showDiscordUnlinkPlayerList(player);
+    if (res.selection === 0) return showAdminPlayerInfo(player);
+    if (res.selection === 1) return showBugReportPlayerList(player);
+    if (res.selection === 2) return showManualCountPlayerList(player,"idea");
+    if (res.selection === 3) return showManualCountPlayerList(player,"report");
+    if (res.selection === 4) return showManualBadgeGrantPlayerList(player);
+    if (res.selection === 5) return showDiscordUnlinkPlayerList(player);
     return showMainMenu(player);
 }
 
