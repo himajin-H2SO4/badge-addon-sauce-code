@@ -1560,9 +1560,12 @@ async function showRanking(player) {
     if (result.canceled || result.selection === categories.length) return showMainMenu(player);
     const category = categories[result.selection];
     const rows = online.map(target=>({name:target.name,value:category.get ? category.get(target) : getNumberProperty(target,category.property)})).sort((a,b)=>b.value-a.value || a.name.localeCompare(b.name,"ja"));
-    const lines = rows.slice(0,15).map((row,index)=>(index+1)+"位 " + row.name + " : " + category.format(row.value));
+    const topRows = rows.slice(0,15);
+    const cutoffValue = topRows.length >= 15 ? topRows[14].value : null;
+    const visibleRows = cutoffValue === null ? topRows : rows.filter((row,index)=>index < 15 || row.value === cutoffValue);
+    const lines = visibleRows.map(row=>((rows.findIndex(entry=>entry === row)+1) + "位 " + row.name + " : " + category.format(row.value)));
     const ownIndex = rows.findIndex(row=>row.name === player.name);
-    if (ownIndex >= 15) lines.push("", "あなたの順位: " + (ownIndex+1) + "位", "基準値: " + category.format(rows[ownIndex].value));
+    if (ownIndex >= 15) lines.push("", "あなたは15位圏外です。", "基準スコア: " + category.format(rows[ownIndex].value));
     const detail = new ActionFormData().title(category.label).body(lines.length ? lines.join("\n") : "対象プレイヤーがいません。").button("§0戻る");
     await detail.show(player);
     return showRanking(player);
