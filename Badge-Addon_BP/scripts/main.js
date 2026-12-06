@@ -1703,7 +1703,7 @@ async function showPlayerProfile(viewer,target) {
         const displayedIds = getDisplayOrder(target);
         const badges = displayedIds.map(id=>BADGES.find(badge=>badge.id === id)).filter(Boolean);
         lines.push("", "ネームタグ表示中のバッジ (" + badges.length + "個)");
-        if (badges.length) for (const badge of badges) lines.push(glyphFor(badge.id) + " " + badge.name);
+        if (badges.length) for (const badge of badges) lines.push(formatBadgeLabel(badge));
         else lines.push("なし");
     } else lines.push("", "所持バッジ: 非公開");
     const form = new ActionFormData().title("プロフィール: " + target.name).body(lines.join("\n")).button("§0戻る");
@@ -2078,7 +2078,7 @@ async function showManualBadgeGrantPlayerList(admin) {
 async function showManualBadgeGrantList(admin,target) {
     const available = BADGES.filter(badge => !ownsBadge(target,badge.id));
     const form = new ActionFormData().title("付与するバッジ").body(`${target.name} に付与するバッジを選択してください。`);
-    for (const badge of available) form.button(`§0${glyphFor(badge.id)} ${badge.name}`);
+    for (const badge of available) form.button(formatBadgeLabel(badge));
     form.button("§0戻る");
     const res = await form.show(admin);
     if (res.canceled || res.selection === available.length) return showAdminMenu(admin);
