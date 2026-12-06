@@ -1544,7 +1544,7 @@ function formatJSTTimestamp(timestamp) {
 }
 
 async function showRanking(player) {
-    const online = world.getAllPlayers();
+    const online = world.getAllPlayers().filter(target=>getProfileVisibility(target,"ranking"));
     const categories = [
         {label:"プレイ時間",property:PLAYTIME_PROPERTY,unit:"秒",format:value=>Math.floor(value / 3600) + "時間"},
         {label:"累計ログイン日数",property:LOGIN_DAYS_PROPERTY,unit:"日",format:value=>value + "日"},
@@ -1622,6 +1622,80 @@ async function showAdminPlayerInfo(admin) {
     if (selected.selection === 1) return showRankManagementForTarget(admin,target);
     if (selected.selection === 2) { if (!isServerAdmin(admin)) { admin.sendMessage("§c違反ポイント管理の権限がありません。"); return showAdminPlayerInfo(admin); } return showViolationTargetMenu(admin,target); }
 }
+const PROFILE_VISIBILITY_PROPERTIES = { profile: "badge:public_profile", stats: "badge:public_stats", ranking: "badge:public_ranking", badges: "badge:public_badges" };
+
+function isProfileAdministrator(player) {
+    return player.hasTag(ADMIN_TAG) || isServerAdmin(player);
+}
+
+function getProfileVisibility(player,key) {
+    const property = PROFILE_VISIBILITY_PROPERTIES[key];
+    if (!property) return false;
+    return player.getDynamicProperty(property) !== false;
+}
+
+function setProfileVisibility(player,key,value) {
+    const property = PROFILE_VISIBILITY_PROPERTIES[key];
+    if (!property) return false;
+    player.setDynamicProperty(property,Boolean(value));
+    return true;
+}
+
+async function showProfileSettings(player) {
+    const settings = [
+        {key:"profile",label:"プロフィール全体"},
+        {key:"stats",label:"統計情報"},
+        {key:"ranking",label:"ランキングへの掲載"},
+        {key:"badges",label:"所持バッジ"}
+    ];
+    const form = new ActionFormData().title("プロフィール公開設定").body("公開・非公開を切り替えられます。初期設定はすべて公開です。");
+    for (const setting of settings) form.button((getProfileVisibility(player,setting.key) ? "§a[公開] " : "§c[非公開] ") + setting.label);
+    form.button("§0戻る");
+    const result = await form.show(player);
+    if (result.canceled || result.selection === settings.length) return showMainMenu(player);
+    if (result.selection < 0 || result.selection >= settings.length) return showProfileSettings(player);
+    const selected = settings[result.selection];
+    setProfileVisibility(player,selected.key,!getProfileVisibility(player,selected.key));
+    player.sendMessage("§a" + selected.label + "を" + (getProfileVisibility(player,selected.key) ? "公開" : "非公開") + "に設定しました。");
+    return showProfileSettings(player);
+}
+
+async function showProfilePlayerList(player) {
+    const administrator = isProfileAdministrator(player);
+    const targets = world.getAllPlayers().filter(target=>target.id === player.id || administrator || getProfileVisibility(target,"profile"));
+    const form = new ActionFormData().title("プロフィール").body("閲覧するプレイヤーを選択してください。");
+    for (const target of targets) form.button("§0" + target.name);
+    form.button("§0戻る");
+    const result = await form.show(player);
+    if (result.canceled || result.selection === targets.length) return showMainMenu(player);
+    const target = targets[result.selection];
+    if (!target) return showProfilePlayerList(player);
+    return showPlayerProfile(player,target);
+}
+
+async function showPlayerProfile(viewer,target) {
+    const administrator = isProfileAdministrator(viewer);
+    const isSelf = viewer.id === target.id;
+    if (!isSelf && !administrator && !getProfileVisibility(target,"profile")) {
+        viewer.sendMessage("§cこのプレイヤーはプロフィールを非公開にしています。");
+        return showProfilePlayerList(viewer);
+    }
+    const lines = ["プレイヤー名: " + target.name,"状態: オンライン"];
+    if (administrator || getProfileVisibility(target,"stats")) {
+        lines.push("", "統計情報", "ランク: " + (getRankText(target).trim() || "なし"), "プレイ時間: " + Math.floor(getNumberProperty(target,PLAYTIME_PROPERTY)/3600) + "時間", "累計ログイン日数: " + getNumberProperty(target,LOGIN_DAYS_PROPERTY) + "日", "連続ログイン: " + getNumberProperty(target,LOGIN_STREAK_PROPERTY) + "日", "移動距離: " + Math.floor(getNumberProperty(target,DISTANCE_PROPERTY)) + "m", "ブロック設置数: " + getNumberProperty(target,PLACE_PROPERTY) + "個", "ブロック破壊数: " + getNumberProperty(target,BROKEN_PROPERTY) + "個");
+    } else lines.push("", "統計情報: 非公開");
+    if (administrator || getProfileVisibility(target,"ranking")) lines.push("ランキング: 掲載対象");
+    else lines.push("ランキング: 非公開");
+    if (administrator || getProfileVisibility(target,"badges")) {
+        const badges = getOwnedBadges(target);
+        lines.push("", "所持バッジ (" + badges.length + "個)");
+        if (badges.length) for (const badge of badges) lines.push(glyphFor(badge.id) + " " + badge.name);
+        else lines.push("なし");
+    } else lines.push("", "所持バッジ: 非公開");
+    const form = new ActionFormData().title("プロフィール: " + target.name).body(lines.join("\n")).button("§0戻る");
+    await form.show(viewer);
+    return showProfilePlayerList(viewer);
+}
 async function showStatistics(player) {
     const rank = getRankText(player).trim() || "なし";
     const playHours = Math.floor(getNumberProperty(player,PLAYTIME_PROPERTY)/3600);
@@ -1652,6 +1726,8 @@ async function showMainMenu(player) {
         .button("§0バッジ図鑑")
         .button("§0統計")
         .button("§0ランキング")
+        .button("§0プロフィールを見る")
+        .button("§0プロフィール設定")
         .button("§0Discord連携")
         .button("§0Luminote 音楽設定");
 
@@ -1665,9 +1741,11 @@ async function showMainMenu(player) {
     if (res.selection === 2) return showEncyclopedia(player);
     if (res.selection === 3) return showStatistics(player);
     if (res.selection === 4) return showRanking(player);
-    if (res.selection === 5) return showDiscordAuthForm(player);
-    if (res.selection === 6) return showLuminoteSettings(player);
-    if (isAdmin && res.selection === 7) return showAdminMenu(player);
+    if (res.selection === 5) return showProfilePlayerList(player);
+    if (res.selection === 6) return showProfileSettings(player);
+    if (res.selection === 7) return showDiscordAuthForm(player);
+    if (res.selection === 8) return showLuminoteSettings(player);
+    if (isAdmin && res.selection === 9) return showAdminMenu(player);
 }
 
 
