@@ -122,8 +122,8 @@ const glyphFor = id =>
 function applyJapaneseCounterSpacing(player,text) {
     const value = String(text);
     try {
-        if (player.clientSystemInfo?.locale === "ja_JP" && /\d+件/.test(value)) {
-            return `     ${value}`;
+        if (player.clientSystemInfo?.locale === "ja_JP") {
+            return value.split("\n").map(line => /\d+件/.test(line) ? `     ${line}` : line).join("\n");
         }
     } catch {}
     return value;
