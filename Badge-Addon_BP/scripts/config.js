@@ -42,5 +42,5 @@ export const BADGE_ICONS = {
     "xmas-santa": 0xE0B4, "xmas-bread": 0xE0B5, "xmas-star": 0xE0B6,
 };
 
-export const NORMAL_BADGE_SOUND = "random.levelup";
+export const NORMAL_BADGE_SOUND = "random.orb";
 export const HIDDEN_BADGE_SOUND = "random.levelup";

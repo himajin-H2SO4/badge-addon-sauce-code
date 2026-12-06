@@ -1265,7 +1265,7 @@ async function showLuminoteSettings(player) {
     const form = new ActionFormData()
         .title("Luminote 音楽設定")
         .body(
-            `現在の設定：${disabled ? "§cOFF" : "§aON"}\n音量：${volume}%\n\n` +
+            `現在の設定：${disabled ? "§cOFF" : "§aON"}\n§r音量：${volume}%\n\n` +
             "OFFにすると再生中の曲も停止します。\nON/OFFと音量はプレイヤーごとに保存されます。"
         )
         .button(disabled ? "§0音楽をONにする" : "§0音楽をOFFにする")
@@ -1594,7 +1594,7 @@ async function showRankManagementForTarget(admin,target) {
 
 async function showViolationTargetMenu(admin,target) {
     if (!isServerAdmin(admin)) return showAdminPlayerInfo(admin);
-    const form = new ActionFormData().title("違反ポイント管理").body(target.name + " の現在の違反ポイント: " + getViolationPoints(target) + "点").button("§0違反点数を追加").button("§0違反履歴を確認").button("§0記録を取り消す").button("§0手動で減点").button("§0戻る");
+    const form = new ActionFormData().title("違反点数管理").body(target.name + " の現在の違反点数: " + getViolationPoints(target) + "点").button("§0違反点数を追加").button("§0違反履歴を確認").button("§0記録を取り消す").button("§0手動で減点").button("§0戻る");
     const result = await form.show(admin);
     if (result.canceled || result.selection === 4) return showAdminPlayerInfo(admin);
     if (result.selection === 0) return showViolationAddForm(admin,target);
@@ -1621,12 +1621,12 @@ async function showAdminPlayerInfo(admin) {
     const distance = getNumberProperty(target,DISTANCE_PROPERTY);
     const lastLogin = target.getDynamicProperty(LAST_LOGIN_PROPERTY) || "未記録";
     const body = ["プレイヤー名: " + target.name,"プレイヤーID: " + target.id,"状態: オンライン","最終ログイン日: " + lastLogin,"ランク: " + rank,"プレイ時間: " + Math.floor(playtime/3600) + "時間","累計ログイン日数: " + loginDays + "日","設置数: " + placed.toLocaleString("ja-JP") + "個","破壊数: " + broken.toLocaleString("ja-JP") + "個","移動距離: " + Math.floor(distance).toLocaleString("ja-JP") + "m","獲得バッジ数: " + badges + "個"].join("\n");
-    const detail = new ActionFormData().title("プレイヤー情報").body(body).button("§0バッジ管理").button("§0ランク管理").button("§0違反ポイント管理").button("§0戻る");
+    const detail = new ActionFormData().title("プレイヤー情報").body(body).button("§0バッジ管理").button("§0ランク管理").button("§0違反点数管理").button("§0戻る");
     const selected = await detail.show(admin);
     if (selected.canceled || selected.selection === 3) return showAdminPlayerInfo(admin);
     if (selected.selection === 0) return showManualBadgeGrantList(admin,target);
     if (selected.selection === 1) return showRankManagementForTarget(admin,target);
-    if (selected.selection === 2) { if (!isServerAdmin(admin)) { admin.sendMessage("§c違反ポイント管理の権限がありません。"); return showAdminPlayerInfo(admin); } return showViolationTargetMenu(admin,target); }
+    if (selected.selection === 2) { if (!isServerAdmin(admin)) { admin.sendMessage("§c違反点数管理の権限がありません。"); return showAdminPlayerInfo(admin); } return showViolationTargetMenu(admin,target); }
 }
 const PROFILE_VISIBILITY_PROPERTIES = { profile: "badge:public_profile", stats: "badge:public_stats", ranking: "badge:public_ranking", badges: "badge:public_badges" };
 
