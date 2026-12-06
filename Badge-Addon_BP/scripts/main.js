@@ -1641,6 +1641,13 @@ function setProfileVisibility(player,key,value) {
     return true;
 }
 
+async function showProfileMenu(player) {
+    const form = new ActionFormData().title("プロフィール").body("プロフィール関連の機能を選択してください。").button("§0プロフィールを見る").button("§0プロフィールを設定").button("§0戻る");
+    const result = await form.show(player);
+    if (result.canceled || result.selection === 2) return showMainMenu(player);
+    if (result.selection === 0) return showProfilePlayerList(player);
+    if (result.selection === 1) return showProfileSettings(player);
+}
 async function showProfileSettings(player) {
     const settings = [
         {key:"profile",label:"プロフィール全体"},
@@ -1652,7 +1659,7 @@ async function showProfileSettings(player) {
     for (const setting of settings) form.button((getProfileVisibility(player,setting.key) ? "§a[公開] " : "§c[非公開] ") + setting.label);
     form.button("§0戻る");
     const result = await form.show(player);
-    if (result.canceled || result.selection === settings.length) return showMainMenu(player);
+    if (result.canceled || result.selection === settings.length) return showProfileMenu(player);
     if (result.selection < 0 || result.selection >= settings.length) return showProfileSettings(player);
     const selected = settings[result.selection];
     setProfileVisibility(player,selected.key,!getProfileVisibility(player,selected.key));
@@ -1667,7 +1674,7 @@ async function showProfilePlayerList(player) {
     for (const target of targets) form.button("§0" + target.name);
     form.button("§0戻る");
     const result = await form.show(player);
-    if (result.canceled || result.selection === targets.length) return showMainMenu(player);
+    if (result.canceled || result.selection === targets.length) return showProfileMenu(player);
     const target = targets[result.selection];
     if (!target) return showProfilePlayerList(player);
     return showPlayerProfile(player,target);
@@ -1687,8 +1694,9 @@ async function showPlayerProfile(viewer,target) {
     if (administrator || getProfileVisibility(target,"ranking")) lines.push("ランキング: 掲載対象");
     else lines.push("ランキング: 非公開");
     if (administrator || getProfileVisibility(target,"badges")) {
-        const badges = getOwnedBadges(target);
-        lines.push("", "所持バッジ (" + badges.length + "個)");
+        const displayedIds = getDisplayOrder(target);
+        const badges = displayedIds.map(id=>BADGES.find(badge=>badge.id === id)).filter(Boolean);
+        lines.push("", "ネームタグ表示中のバッジ (" + badges.length + "個)");
         if (badges.length) for (const badge of badges) lines.push(glyphFor(badge.id) + " " + badge.name);
         else lines.push("なし");
     } else lines.push("", "所持バッジ: 非公開");
@@ -1726,8 +1734,7 @@ async function showMainMenu(player) {
         .button("§0バッジ図鑑")
         .button("§0統計")
         .button("§0ランキング")
-        .button("§0プロフィールを見る")
-        .button("§0プロフィール設定")
+        .button("§0プロフィール")
         .button("§0Discord連携")
         .button("§0Luminote 音楽設定");
 
@@ -1741,11 +1748,10 @@ async function showMainMenu(player) {
     if (res.selection === 2) return showEncyclopedia(player);
     if (res.selection === 3) return showStatistics(player);
     if (res.selection === 4) return showRanking(player);
-    if (res.selection === 5) return showProfilePlayerList(player);
-    if (res.selection === 6) return showProfileSettings(player);
-    if (res.selection === 7) return showDiscordAuthForm(player);
-    if (res.selection === 8) return showLuminoteSettings(player);
-    if (isAdmin && res.selection === 9) return showAdminMenu(player);
+    if (res.selection === 5) return showProfileMenu(player);
+    if (res.selection === 6) return showDiscordAuthForm(player);
+    if (res.selection === 7) return showLuminoteSettings(player);
+    if (isAdmin && res.selection === 8) return showAdminMenu(player);
 }
 
 
