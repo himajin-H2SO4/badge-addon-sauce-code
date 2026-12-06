@@ -30,7 +30,7 @@ import {
 
 import { BADGES } from "./badges.js";
 
-const VERSION = "v2.1.0";
+const VERSION = "v2.1.1-beta.1";
 
 
 const MIGRATION_PROPERTY = "badge:migration_v1";
@@ -118,6 +118,16 @@ const glyphFor = id =>
     BADGE_ICONS[id] === undefined
         ? ""
         : String.fromCodePoint(BADGE_ICONS[id]);
+
+function applyJapaneseCounterSpacing(player,text) {
+    const value = String(text);
+    try {
+        if (player.clientSystemInfo?.locale === "ja_JP" && /\d+件/.test(value)) {
+            return `     ${value}`;
+        }
+    } catch {}
+    return value;
+}
 
 function sha256Bytes(asciiOrUtf8Bytes) {
     const K = new Uint32Array([
@@ -1470,7 +1480,7 @@ async function showViolationHistory(admin,target,page) {
     }
     const form = new ActionFormData()
         .title(`${target.name} の違反履歴`)
-        .body(`現在の点数: §e${getViolationPoints(target)}点§r\n履歴 ${count}件・${currentPage+1}/${totalPages}ページ\n\n${lines.length ? lines.join("\n\n") : "履歴はありません。"}`);
+        .body(applyJapaneseCounterSpacing(admin,`現在の点数: §e${getViolationPoints(target)}点§r\n履歴 ${count}件・${currentPage+1}/${totalPages}ページ\n\n${lines.length ? lines.join("\n\n") : "履歴はありません。"}`));
     if (currentPage > 0) form.button("§0新しい履歴");
     if (currentPage < totalPages-1) form.button("§0古い履歴");
     form.button("§0戻る");
@@ -1541,7 +1551,7 @@ async function showStatistics(player) {
     const reports = getNumberProperty(player,APPROVED_GRIEF_REPORT_PROPERTY);
     const form = new ActionFormData()
         .title("統計")
-        .body(`現在のランク: ${rank}\n総プレイ時間: ${playHours}時間\n累計ログイン日数: ${loginDays}日\n連続ログイン: ${streak}日\n総移動距離: ${distance}m\n総ブロック設置数: ${placed}個\n獲得バッジ数: ${badges}個\n\nその他\n不具合認証数: ${bugs}件\nバッジ考案採用数: ${ideas}件\n荒らし通報認証数: ${reports}件\n\n§7※計測開始日より前にログインしているプレイヤーの記録を調べることはできません。`)
+        .body(applyJapaneseCounterSpacing(player,`現在のランク: ${rank}\n総プレイ時間: ${playHours}時間\n累計ログイン日数: ${loginDays}日\n連続ログイン: ${streak}日\n総移動距離: ${distance}m\n総ブロック設置数: ${placed}個\n獲得バッジ数: ${badges}個\n\nその他\n不具合認証数: ${bugs}件\nバッジ考案採用数: ${ideas}件\n荒らし通報認証数: ${reports}件\n\n§7※計測開始日より前にログインしているプレイヤーの記録を調べることはできません。`)
         .button("§0戻る");
     await form.show(player);
     return showMainMenu(player);
@@ -1580,7 +1590,7 @@ async function showOwnedBadges(player) {
 
     const form = new ActionFormData()
         .title("所持バッジ一覧")
-        .body(`所持数: ${owned.length}個`);
+        .body(`所持数: ${owned.length}個`));
 
     for (const badge of owned) {
         form.button(`§0${glyphFor(badge.id)} ${badge.name}`);
@@ -1729,8 +1739,8 @@ async function showEncyclopedia(player) {
     const detail = new ActionFormData()
         .title(badge.name)
         .body(
-            `${ownedIds.has(badge.id) ? "§a獲得済み" : "§7未獲得"}
-§7条件: ${badge.condition}${earnedAtText}`
+            applyJapaneseCounterSpacing(player,`${ownedIds.has(badge.id) ? "§a獲得済み" : "§7未獲得"}
+§7条件: ${badge.condition}${earnedAtText}`)
         )
         .button("§0戻る");
 
@@ -1913,7 +1923,7 @@ async function showBugReportPlayerList(admin) {
     updateBugReportCount(target);
 
     admin.sendMessage(
-        `§a${target.name} のバグ報告承認数を1件追加しました。`
+        applyJapaneseCounterSpacing(admin,`§a${target.name} のバグ報告承認数を1件追加しました。`)
     );
 
     target.sendMessage("§aバグ報告が承認されました！");
