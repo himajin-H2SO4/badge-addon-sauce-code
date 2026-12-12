@@ -599,7 +599,13 @@ function refreshNameTag(player) {
 
 async function awardBadge(player,id,notify = true) {
     if (!BADGES.some(b => b.id === id)) return false;
-    const ownership = await addBadgeOwnership(player,id);
+    let ownership;
+    try {
+        ownership = await addBadgeOwnership(player,id);
+    } catch (error) {
+        console.warn(`[Badge] ownership save threw for ${player.name}: ${error}`);
+        return false;
+    }
     if (ownership.status !== "ok") {
         console.warn(`[Badge] ownership save failed for ${player.name}: ${ownership.reason}`);
         return false;
@@ -775,7 +781,13 @@ function saveMovementDistances() {
 
 async function revokeConditionBadge(player,id,reason) {
     if (!ownsBadge(player,id)) return false;
-    const ownership = await removeBadgeOwnership(player,id);
+    let ownership;
+    try {
+        ownership = await removeBadgeOwnership(player,id);
+    } catch (error) {
+        console.warn(`[Badge] ownership revoke threw for ${player.name}: ${error}`);
+        return false;
+    }
     if (ownership.status !== "ok") {
         console.warn(`[Badge] ownership revoke failed for ${player.name}: ${ownership.reason}`);
         return false;
