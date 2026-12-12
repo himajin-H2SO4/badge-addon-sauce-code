@@ -1115,8 +1115,8 @@ async function initializePlayer(player,isJoining = false) {
         await awardBadge(player,"beta",true);
     }
     await syncOperatorBadge(player);
+    updateLoginStreak(player);
     if (isJoining) {
-        updateLoginStreak(player);
         checkChristmasLogin(player);
         player.sendMessage("§d[バッジ] §fコンパスをシフトしながら使用すると、バッジメニューを開けます。");
     }
@@ -2327,6 +2327,23 @@ world.afterEvents.itemCompleteUse.subscribe(event => {
     registerChristmasBread(player,event.itemStack).catch(error => console.warn(`[Badge] Christmas bread progress error: ${error}`));
     registerUnhealthyBread(player,event.itemStack).catch(error => console.warn(`[Badge] unhealthy bread progress error: ${error}`));
 });
+
+let lastObservedJstDate = getJSTDate();
+
+system.runInterval(() => {
+    const today = getJSTDate();
+    if (today === lastObservedJstDate) return;
+    lastObservedJstDate = today;
+    for (const player of world.getAllPlayers()) {
+        if (!isBadgeStateLoaded(player)) continue;
+        try {
+            updateLoginStreak(player);
+            checkAllBadgeConditions(player);
+        } catch (error) {
+            console.warn(`[Badge] JST day-change check failed for ${player.name}: ${error}`);
+        }
+    }
+},20);
 
 system.runInterval(() => {
     updateMovementDistance();
