@@ -326,3 +326,9 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - No direct legacy runtime access remains in `main.js` for badge display order/earned timestamps/management history/operator marker, login-day fields, progress counters/arrays, profile visibility, Discord/Luminote settings, or violation summary/history.
 - The remaining fields are high-frequency statistics. Their legacy keys remain preserved in the migration record, but runtime cutover is deliberately deferred until save cadence and write amplification can be measured without changing the agreed data-accuracy behavior.
 - GitHub Actions run #149 for commit `0abc55263fbb33363a6a3da959ba36a14a8248d4` succeeded: all BP script syntax checks passed; Node regression tests reported 56 passed, 0 failed.
+
+### Retry-throttling follow-up
+
+- Repeated failed login-day and violation-decay saves now use a 30-second retry interval instead of retrying every second. Warnings are deduplicated per player and cleared after a successful save or player leave.
+- Violation decay is calculated inside the serialized player queue using the latest committed last-add timestamp, so a concurrent point addition cannot be reduced using stale decay calculations.
+- GitHub Actions run #150 for commit `431723bb528e1901eeef045b073f25d05be3a5cf` succeeded: all BP script syntax checks passed; Node regression tests reported 56 passed, 0 failed.
