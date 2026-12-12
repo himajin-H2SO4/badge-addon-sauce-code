@@ -319,3 +319,10 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Automatic decay is calculated inside the per-player serialized queue against the latest last-add timestamp, preventing a concurrent new point addition from being reduced using a stale precomputed decay interval.
 - GitHub Actions run #148 for commit `836d46d3cbb6bc7addf964a275dfd4d56373c9df` succeeded: all BP script syntax checks passed; Node regression tests reported 56 passed, 0 failed.
 - Bedrock/Realms persistence, large-history load behavior, and concurrent admin operations remain untested in-world.
+
+### Legacy Dynamic Property runtime boundary audit
+
+- A final scan of `main.js` after the violation adapter found eight remaining direct Dynamic Property access sites: the generic numeric-stat getter, block-category JSON read/write, playtime checkpoint, movement-distance checkpoint, and placed/broken block counters.
+- No direct legacy runtime access remains in `main.js` for badge display order/earned timestamps/management history/operator marker, login-day fields, progress counters/arrays, profile visibility, Discord/Luminote settings, or violation summary/history.
+- The remaining fields are high-frequency statistics. Their legacy keys remain preserved in the migration record, but runtime cutover is deliberately deferred until save cadence and write amplification can be measured without changing the agreed data-accuracy behavior.
+- GitHub Actions run #149 for commit `0abc55263fbb33363a6a3da959ba36a14a8248d4` succeeded: all BP script syntax checks passed; Node regression tests reported 56 passed, 0 failed.
