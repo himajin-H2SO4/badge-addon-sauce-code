@@ -122,6 +122,13 @@ class MockPlayer {
         this.id = "mock-player";
         this.properties = new Map();
         this.failKey = null;
+        this.tags = [];
+        this.throwTags = false;
+    }
+
+    getTags() {
+        if (this.throwTags) throw new Error("injected_tag_read_failure");
+        return [...this.tags];
     }
 
     getDynamicProperty(id) {
@@ -373,6 +380,7 @@ test("badge state deduplicates repeated pending ownership requests",async() => {
 
 import { readFileSync } from "node:fs";
 import { BADGES } from "../../Badge-Addon_BP/scripts/badges.js";
+import { getDisplayedRank,getRankState,selectRank,setRankDisplayEnabled,syncRankState } from "../../Badge-Addon_BP/scripts/rank-state-v4.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
@@ -414,4 +422,61 @@ test("badge definitions default to permanent and mark only movement and placemen
     for (const badge of BADGES) {
         if (!conditionBound.includes(badge.id)) assert.notEqual(badge.permanent,false);
     }
+});
+
+test("rank state tracks tag ownership, locked priority, selection, and display toggle",async() => {
+    const player = new MockPlayer();
+    const seed = {
+        ownedIds: [],
+        rankTagsAtMigration: [],
+        rankState: { normalOrder: [],lockedOrder: [],selectedNormal: null,selectedLocked: null,displayEnabled: true },
+        displayOrderLegacy: null,
+        displayOrderLegacyRaw: null,
+        legacyMetadata: {}
+    };
+    await writePlayerRecord(player,"badges",seed);
+    await loadBadgeState(player);
+    player.tags = ["rank_member","rank_veteran","rank_admin_locked","rank_mod_locked"];
+    assert.equal((await syncRankState(player)).status,"ok");
+    let state = getRankState(player);
+    assert.deepEqual(state.normalOrder,["rank_member","rank_veteran"]);
+    assert.deepEqual(state.lockedOrder,["rank_admin_locked","rank_mod_locked"]);
+    assert.equal(state.selectedNormal,"rank_member");
+    assert.equal(state.selectedLocked,"rank_admin_locked");
+    assert.equal(getDisplayedRank(player),"rank_admin_locked");
+    assert.equal((await selectRank(player,"rank_veteran")).status,"ok");
+    assert.equal(getDisplayedRank(player),"rank_admin_locked");
+    assert.equal((await selectRank(player,"rank_mod_locked",false)).reason,"locked_rank_permission_required");
+    assert.equal((await selectRank(player,"rank_mod_locked",true)).status,"ok");
+    assert.equal(getDisplayedRank(player),"rank_mod_locked");
+    player.tags = ["rank_member","rank_veteran","rank_admin_locked"];
+    await syncRankState(player);
+    assert.equal(getRankState(player).selectedLocked,"rank_admin_locked");
+    player.tags = ["rank_member","rank_veteran"];
+    await syncRankState(player);
+    assert.equal(getDisplayedRank(player),"rank_veteran");
+    await setRankDisplayEnabled(player,false);
+    assert.equal(getDisplayedRank(player),null);
+    await setRankDisplayEnabled(player,true);
+    assert.equal(getDisplayedRank(player),"rank_veteran");
+});
+
+test("rank tag read errors preserve existing rank state and display",async() => {
+    const player = new MockPlayer();
+    const seed = {
+        ownedIds: [],
+        rankTagsAtMigration: ["rank_member"],
+        rankState: { normalOrder: ["rank_member"],lockedOrder: [],selectedNormal: "rank_member",selectedLocked: null,displayEnabled: true },
+        displayOrderLegacy: null,
+        displayOrderLegacyRaw: null,
+        legacyMetadata: {}
+    };
+    await writePlayerRecord(player,"badges",seed);
+    await loadBadgeState(player);
+    player.tags = ["rank_member"];
+    player.throwTags = true;
+    const result = await syncRankState(player);
+    assert.equal(result.status,"error");
+    assert.equal(getRankState(player).selectedNormal,"rank_member");
+    assert.equal(getDisplayedRank(player),"rank_member");
 });
