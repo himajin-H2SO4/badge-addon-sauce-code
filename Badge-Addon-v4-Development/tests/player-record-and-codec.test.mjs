@@ -115,9 +115,11 @@ test("player record validator rejects duplicate badge IDs and malformed violatio
 });
 
 import { readPlayerRecord,writePlayerRecord } from "../../Badge-Addon_BP/scripts/record-store-v4.js";
+import { addBadgeOwnership,getOwnedBadgeIds,loadBadgeState,ownsBadge,removeBadgeOwnership } from "../../Badge-Addon_BP/scripts/badge-state-v4.js";
 
 class MockPlayer {
     constructor() {
+        this.id = "mock-player";
         this.properties = new Map();
         this.failKey = null;
     }
@@ -308,4 +310,42 @@ test("legacy migration splits large violation histories into bounded pages",asyn
     assert.equal(complete.record.records.violations.recordPageCount,3);
     assert.equal(Object.keys(complete.record.records.violations.records).length,130);
     assert.equal(complete.record.records.violations.records["130"] !== undefined,true);
+});
+
+test("badge state uses internal ownership and persists mutations",async() => {
+    const player = new MockPlayer();
+    const seed = {
+        ownedIds: ["alpha"],
+        rankTagsAtMigration: [],
+        displayOrderLegacy: null,
+        displayOrderLegacyRaw: null,
+        legacyMetadata: {}
+    };
+    assert.equal((await writePlayerRecord(player,"badges",seed)).status,"ok");
+    assert.equal((await loadBadgeState(player)).status,"ok");
+    assert.equal(ownsBadge(player,"alpha"),true);
+    assert.deepEqual(getOwnedBadgeIds(player),["alpha"]);
+    assert.equal((await addBadgeOwnership(player,"beta")).changed,true);
+    assert.equal(ownsBadge(player,"beta"),true);
+    assert.equal((await removeBadgeOwnership(player,"alpha")).changed,true);
+    assert.equal(ownsBadge(player,"alpha"),false);
+    assert.deepEqual(getOwnedBadgeIds(player),["beta"]);
+});
+
+test("badge state does not update cache when persistence fails",async() => {
+    const player = new MockPlayer();
+    const seed = {
+        ownedIds: ["alpha"],
+        rankTagsAtMigration: [],
+        displayOrderLegacy: null,
+        displayOrderLegacyRaw: null,
+        legacyMetadata: {}
+    };
+    await writePlayerRecord(player,"badges",seed);
+    await loadBadgeState(player);
+    player.failKey = "badge:v4:rec:badges:slot:1:chunk:0";
+    const result = await addBadgeOwnership(player,"beta");
+    assert.equal(result.status,"error");
+    assert.equal(ownsBadge(player,"alpha"),true);
+    assert.equal(ownsBadge(player,"beta"),false);
 });
