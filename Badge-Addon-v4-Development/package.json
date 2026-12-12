@@ -1,0 +1,8 @@
+{
+  "name": "badge-addon-v4-development-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --experimental-default-type=module --test tests/*.test.mjs"
+  }
+}
