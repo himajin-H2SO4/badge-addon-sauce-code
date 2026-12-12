@@ -220,6 +220,11 @@ function validatePlayerRecordV4(record) {
         if (JSON.stringify(parsed) !== JSON.stringify(badges.displayOrderLegacy)) return false;
     }
     if (!validateStringArray(integrations.legacyTags)) return false;
+    const violationProperties = { ...violations };
+    delete violationProperties.records;
+    delete violationProperties.recordCountLegacy;
+    delete violationProperties.recordPageCount;
+    if (!validateStoredPropertyMap(violationProperties)) return false;
     if (!isObject(violations.records)) return false;
     for (const [id,value] of Object.entries(violations.records)) {
         if (!/^[1-9]\d*$/.test(id) || typeof value !== "string") return false;
