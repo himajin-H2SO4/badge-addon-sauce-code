@@ -39,3 +39,12 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Unknown properties and tags remain in the captured snapshot; this module does not delete tags or properties and does not write a migration marker.
 - Reports validation errors and non-fatal measurement warnings so migration can be held before any destructive step.
 - The module is not imported by `main.js` yet and has not been runtime-tested in Bedrock. It is a preflight building block, not an active migration.
+
+### Preflight validation refinements
+
+- Bread collection, unhealthy bread collection, and Christmas bread collection must be JSON arrays containing only strings.
+- Violation-history records must be JSON objects with the fields written by v3.0.0: `id`, `timestamp`, `action`, `delta`, `description`, `admin`, and `relatedId`.
+- A malformed violation-record property identifier is treated as a validation error.
+- A property listed by `getDynamicPropertyIds()` but unreadable/disappeared during capture now makes the snapshot fail rather than allowing an incomplete snapshot to proceed.
+- Numeric tag patterns for stamp/secret-command progress and violation-record property indices were corrected to match decimal digits.
+- These checks were derived from the actual v3.0.0 write paths. They remain preflight-only and have not been run in Bedrock.
