@@ -615,9 +615,16 @@ async function updateLoginStreak(player) {
         getNumberProperty(player,LOGIN_DAYS_PROPERTY),
         getPreviousDate(today)
     );
-    if (update.status !== "ok") return update;
+    if (update.status !== "ok") {
+        if (!loginDayWarnings.has(player.id)) {
+            console.warn(`[Badge] invalid login-day state for ${player.name}: ${update.reason}`);
+            loginDayWarnings.add(player.id);
+        }
+        return update;
+    }
     if (!update.changed) {
         pendingLoginDayPlayers.delete(player.id);
+        loginDayWarnings.delete(player.id);
         return update;
     }
     const saved = await writeTransaction(player,[
@@ -627,10 +634,14 @@ async function updateLoginStreak(player) {
     ]);
     if (saved.status !== "ok") {
         pendingLoginDayPlayers.set(player.id,player);
-        console.warn(`[Badge] login-day save failed for ${player.name}: ${saved.reason}`);
+        if (!loginDayWarnings.has(player.id)) {
+            console.warn(`[Badge] login-day save failed for ${player.name}: ${saved.reason}`);
+            loginDayWarnings.add(player.id);
+        }
         return saved;
     }
     pendingLoginDayPlayers.delete(player.id);
+    loginDayWarnings.delete(player.id);
     if (update.streak >= 3) await awardBadge(player,"days-1");
     if (update.streak >= 5) await awardBadge(player,"days-2");
     if (update.streak >= 7) await awardBadge(player,"days-3");
@@ -641,6 +652,7 @@ async function updateLoginStreak(player) {
 }
 
 const pendingLoginDayPlayers = new Map();
+const loginDayWarnings = new Set();
 const previousLocations = new Map();
 const pendingDistances = new Map();
 const conditionReadWarnings = new Set();
@@ -2257,6 +2269,7 @@ world.afterEvents.playerLeave.subscribe(event => {
     unloadIntegrationState(event.playerId);
     unloadProgressState(event.playerId);
     pendingLoginDayPlayers.delete(event.playerId);
+    loginDayWarnings.delete(event.playerId);
 });
 
 system.runInterval(() => {
@@ -2355,7 +2368,7 @@ system.runInterval(async() => {
             if (!dayChanged && !pendingLoginDayPlayers.has(player.id)) continue;
             try {
                 const updated = await updateLoginStreak(player);
-                if (updated.status !== "ok") allSucceeded = false;
+                if (updated.status !== "ok" && updated.reason !== "invalid_login_state") allSucceeded = false;
                 if (dayChanged) checkAllBadgeConditions(player);
             } catch (error) {
                 allSucceeded = false;
