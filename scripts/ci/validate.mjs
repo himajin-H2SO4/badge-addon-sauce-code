@@ -32,6 +32,27 @@ check(main.includes("async function showRankSettings(player)"),"Rank selection s
 check((badges.match(/rarity: "common", rarityColor: "§f"/g) ?? []).length === (badges.match(/\{ id:/g) ?? []).length,"Every badge must have editable rarity and color fields.");
 check((badges.match(/permanent: false/g) ?? []).length === 10,"Expected ten non-permanent movement/placement badges.");
 
+const extractFunction = name => {
+    const start = main.indexOf(`function ${name}(`);
+    if (start < 0) throw new Error(`Missing function: ${name}`);
+    const end = main.indexOf("\\n}",start);
+    if (end < 0) throw new Error(`Unclosed function: ${name}`);
+    return main.slice(start,end + 2);
+};
+
+try {
+    const helperSource = ["toUtf8Bytes","sha256Bytes","bytesToHex","splitUtf8String"].map(extractFunction).join("\\n");
+    const helpers = new Function(`${helperSource}; return {toUtf8Bytes,sha256Bytes,bytesToHex,splitUtf8String};`)();
+    const abcHash = helpers.bytesToHex(helpers.sha256Bytes(helpers.toUtf8Bytes("abc")));
+    check(abcHash === "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","SHA-256 implementation failed the known abc vector.");
+    const sample = "a日本語🙂b";
+    const chunks = helpers.splitUtf8String(sample,5);
+    check(chunks.join("") === sample,"UTF-8 chunking changed the source text.");
+    check(chunks.every(chunk => helpers.toUtf8Bytes(chunk).length <= 5),"UTF-8 chunking exceeded the requested byte limit.");
+} catch (error) {
+    errors.push(`Storage helper tests failed: ${error.message}`);
+}
+
 if (errors.length > 0) {
     for (const error of errors) console.error(error);
     process.exitCode = 1;
