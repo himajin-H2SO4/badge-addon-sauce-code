@@ -41,6 +41,7 @@ function validateBadgeRecord(record) {
         && (record.rankState.selectedLocked === null || record.rankState.lockedOrder.includes(record.rankState.selectedLocked))
         && typeof record.rankState.displayEnabled === "boolean"
         && isObject(record.legacyMetadata)
+        && (record.legacyMetadata["badge:was_operator_v1"] === undefined || typeof record.legacyMetadata["badge:was_operator_v1"] === "boolean")
         && (record.legacyMetadata["badge:earned_at_v1"] === undefined || (() => { try { return isValidEarnedAt(JSON.parse(record.legacyMetadata["badge:earned_at_v1"])); } catch { return false; } })())
         && (record.legacyMetadata["badge:management_history_v1"] === undefined || (() => { try { return isValidManagementHistory(JSON.parse(record.legacyMetadata["badge:management_history_v1"])); } catch { return false; } })())
         && (record.displayOrderLegacy === null || (Array.isArray(record.displayOrderLegacy) && record.displayOrderLegacy.every(id => typeof id === "string" && id.length > 0)))
@@ -73,6 +74,20 @@ function isValidManagementHistory(value) {
         }
         if (item.type === "badge_revoked") return typeof item.badgeId === "string" && item.badgeId.length > 0;
         return false;
+    });
+}
+
+function getWasOperator(player) {
+    const record = getBadgeRecord(player);
+    return record?.legacyMetadata?.["badge:was_operator_v1"] === true;
+}
+
+function setWasOperator(player,value) {
+    if (typeof value !== "boolean") return Promise.resolve({ status: "error",reason: "invalid_operator_state" });
+    return updateBadgeRecord(player,record => {
+        if (record.legacyMetadata["badge:was_operator_v1"] === value) return false;
+        record.legacyMetadata["badge:was_operator_v1"] = value;
+        return true;
     });
 }
 
@@ -314,6 +329,7 @@ export {
     getBadgeEarnedAt,
     getBadgeManagementHistory,
     getBadgeRecord,
+    getWasOperator,
     getOwnedBadgeIds,
     isBadgeStateLoaded,
     loadBadgeState,
@@ -321,6 +337,7 @@ export {
     removeBadgeOwnership,
     setBadgeDisplayOrder,
     setBadgeEarnedAt,
+    setWasOperator,
     unloadBadgeState,
     updateBadgeRecord,
     validateBadgeRecord
