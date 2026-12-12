@@ -393,6 +393,7 @@ import { getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplay
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "../../Badge-Addon_BP/scripts/profile-state-v4.js";
 import { getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "../../Badge-Addon_BP/scripts/integration-state-v4.js";
 import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "../../Badge-Addon_BP/scripts/progress-state-v4.js";
+import { calculateLoginDayUpdate } from "../../Badge-Addon_BP/scripts/login-state-v4.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
@@ -438,6 +439,11 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/getWasOperator\(player\)/);
     assert.match(main,/setWasOperator\(player,true\)/);
     assert.doesNotMatch(main,/WAS_OPERATOR_PROPERTY/);
+    assert.match(main,/calculateLoginDayUpdate\(/);
+    assert.match(main,/writeTransaction\(player/);
+    assert.match(main,/lastObservedJstDate/);
+    assert.match(main,/pendingLoginDayPlayers/);
+    assert.match(main,/await updateLoginStreak\(player\)/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
@@ -873,4 +879,33 @@ test("operator history state uses the internal badge record",async() => {
     assert.equal(saved.status,"ok");
     assert.equal(getWasOperator(player),false);
     assert.equal(readPlayerRecord(player,"badges").value.legacyMetadata["badge:was_operator_v1"],false);
+});
+
+test("JST login-day calculation increments once for the same day and consecutive dates",() => {
+    assert.deepEqual(calculateLoginDayUpdate("2026-12-12","2026-12-12",5,12,"2026-12-11"),{
+        status: "ok",
+        changed: false
+    });
+    assert.deepEqual(calculateLoginDayUpdate("2026-12-12","2026-12-11",5,12,"2026-12-11"),{
+        status: "ok",
+        changed: true,
+        streak: 6,
+        totalDays: 13,
+        lastDate: "2026-12-12"
+    });
+});
+
+test("JST login-day calculation resets the streak after a missed day",() => {
+    assert.deepEqual(calculateLoginDayUpdate("2026-12-12","2026-12-10",8,12,"2026-12-11"),{
+        status: "ok",
+        changed: true,
+        streak: 1,
+        totalDays: 13,
+        lastDate: "2026-12-12"
+    });
+});
+
+test("JST login-day calculation rejects invalid counter state",() => {
+    assert.equal(calculateLoginDayUpdate("2026-12-12","2026-12-11",-1,12,"2026-12-11").status,"error");
+    assert.equal(calculateLoginDayUpdate("2026-12-12","2026-12-11",1,1.5,"2026-12-11").status,"error");
 });
