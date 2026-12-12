@@ -1,11 +1,11 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Badge Add-on RP v3.0.0",
+    "name": "Badge Add-on RP v4.0.0-dev",
     "description": "Badge icons resource pack",
     "uuid": "c8e27d1a-5f43-4b91-a620-8d7e3f9a2146",
     "version": [
-      3,
+      4,
       0,
       0
     ],
@@ -20,7 +20,7 @@
       "type": "resources",
       "uuid": "a7b91c3e-2d64-48f5-93e1-6c0d8a5b2174",
       "version": [
-        3,
+        4,
         0,
         0
       ]
