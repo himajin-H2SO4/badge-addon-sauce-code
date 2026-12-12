@@ -332,3 +332,9 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Repeated failed login-day and violation-decay saves now use a 30-second retry interval instead of retrying every second. Warnings are deduplicated per player and cleared after a successful save or player leave.
 - Violation decay is calculated inside the serialized player queue using the latest committed last-add timestamp, so a concurrent point addition cannot be reduced using stale decay calculations.
 - GitHub Actions run #150 for commit `431723bb528e1901eeef045b073f25d05be3a5cf` succeeded: all BP script syntax checks passed; Node regression tests reported 56 passed, 0 failed.
+
+### Full legacy gameplay-stat migration fixture
+
+- Added a regression fixture covering all eight known gameplay-stat keys in the migrated `stats` logical record: playtime, login streak, last login date, total login days, movement distance, placed blocks, broken blocks, and placed/broken block-category breakdown JSON.
+- The fixture asserts exact value preservation, including fractional movement distance and the full category breakdown structure; this confirms migration payload grouping without claiming the high-frequency runtime has been switched over.
+- GitHub Actions run #151 for commit `af74d80e0bf610a2711623368b700c6018d53994` passed: 57 tests passed, 0 failed.
