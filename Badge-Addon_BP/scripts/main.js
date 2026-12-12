@@ -1277,6 +1277,7 @@ function migrateOldBadgeTags(player) {
         for (const tag of legacyTags) player.removeTag(tag);
         player.setDynamicProperty(MIGRATION_PROPERTY, true);
         if (player.getDynamicProperty(MIGRATION_PROPERTY) !== true) throw new Error("移行完了フラグの保存に失敗しました。");
+        if (legacyTags.length > 0) appendSystemLog("migration_completed",`旧バッジタグ ${legacyTags.length}件を内部保存へ移行`,player.name);
     } catch (error) {
         console.warn(`[Badge] badge migration stopped for ${player.name}: ${error}`);
         appendSystemLog("migration_failed",`旧バッジタグ移行に失敗: ${error}`,player.name);
@@ -1649,6 +1650,7 @@ function applyCountAdjustment(admin,target,kind,delta,reason) {
     target.setDynamicProperty(property,after);
     syncCountTierBadges(target,kind);
     appendBadgeManagementHistory(target,{type:"count_adjustment",kind,before,delta,after,reason,admin:admin.name,at:Date.now()});
+    appendSystemLog("count_adjustment",`${target.name} の${kind}数を ${before} から ${after} に変更。理由: ${reason}`,admin.name);
     return true;
 }
 
@@ -2873,6 +2875,7 @@ async function showManualBadgeGrantList(admin,target) {
     }
     if (awardBadge(target,badge.id,true)) {
         appendBadgeManagementHistory(target,{type:"manual_grant",badgeId:badge.id,reason,admin:admin.name,at:Date.now()});
+        appendSystemLog("manual_badge_grant",`${target.name} に「${badge.name}」を手動付与。理由: ${reason}`,admin.name);
         admin.sendMessage(`§a${target.name} に「${badge.name}」を付与しました。`);
     }
     return showAdminMenu(admin);
