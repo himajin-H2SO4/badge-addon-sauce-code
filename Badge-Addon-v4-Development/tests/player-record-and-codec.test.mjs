@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildPlayerRecordV4,validateMigrationPayload,validatePlayerRecordV4 } from "../../Badge-Addon_BP/scripts/player-record-v4.js";
+import { encodeRecord,decodeRecord } from "../../Badge-Addon_BP/scripts/record-codec-v4.js";
+import { getUtf8ByteLength } from "../../Badge-Addon_BP/scripts/storage-v4.js";
+
+function makePayload() {
+    return {
+        status: "ok",
+        format: "badge-v4-migration-payload-v1",
+        sourceVersion: "3.0.0",
+        playerId: "fixture-player",
+        legacyProperties: {
+            "badge:playtime_seconds": 120,
+            "badge:display_order_v1": ["alpha","beta"],
+            "badge:public_profile": false,
+            "badge:discord_username_v1": "example_user",
+            "server:violation_points": 4,
+            "server:violation_record_count": 1,
+            "server:violation_record_0": "{\"id\":0}",
+            "custom:future_property": { x: 1,y: 2,z: 3 }
+        },
+        legacyTags: ["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","future_tag"],
+        badgeOwnership: ["alpha","alpha"],
+        unknownBadgeTags: ["badge-unknown"],
+        rankOwnershipTags: ["rank_gold"],
+        permissionTags: ["badge_admin"],
+        legacyUnderscoreTags: ["badge_legacy"],
+        progressTags: ["stamp_1"],
+        integrationTags: ["luminote_installed"],
+        unclassifiedTags: ["future_tag"],
+        sourceWarnings: []
+    };
+}
+
+test("player record groups known legacy values and retains unknown values",() => {
+    const payload = makePayload();
+    const record = buildPlayerRecordV4(payload);
+    assert.equal(validateMigrationPayload(payload),true);
+    assert.equal(validatePlayerRecordV4(record),true);
+    assert.equal(record.records.stats["badge:playtime_seconds"],120);
+    assert.deepEqual(record.records.badges.ownedIds,["alpha"]);
+    assert.deepEqual(record.records.badges.displayOrderLegacy,["alpha","beta"]);
+    assert.equal(record.records.profile["badge:public_profile"],false);
+    assert.equal(record.records.integrations["badge:discord_username_v1"],"example_user");
+    assert.deepEqual(record.records.integrations.legacyTags,["luminote_installed"]);
+    assert.equal(record.records.violations.records["0"],"{\"id\":0}");
+    assert.equal(record.records.violations.recordCountLegacy,1);
+    assert.deepEqual(record.records.legacy.unclassifiedProperties["custom:future_property"],{x:1,y:2,z:3});
+    assert.deepEqual(record.records.legacy.unclassifiedTags,["future_tag"]);
+    assert.deepEqual(record.records.badges.rankTags,["rank_gold"]);
+    assert.deepEqual(record.records.legacy.permissionTags,["badge_admin"]);
+    assert.deepEqual(record.records.legacy.underscoreTags,["badge_legacy"]);
+    assert.equal(payload.legacyProperties["badge:playtime_seconds"],120);
+});
+
+test("player record builder rejects malformed payload arrays",() => {
+    const payload = makePayload();
+    payload.badgeOwnership = ["valid",null];
+    assert.equal(validateMigrationPayload(payload),false);
+    assert.equal(buildPlayerRecordV4(payload).reason,"invalid_migration_payload");
+});
+
+test("player record validator rejects missing logical groups",() => {
+    const record = buildPlayerRecordV4(makePayload());
+    assert.equal(validatePlayerRecordV4({...record,records:{}}),false);
+});
+
+test("record codec round-trips multibyte data over multiple chunks",() => {
+    const value = { name: "暇人",emoji: "🧱🎖️",entries: Array.from({length:80},(_,i)=>"記録-"+i) };
+    const encoded = encodeRecord(value,record => record.name === "暇人",64);
+    assert.equal(encoded.status,"ok");
+    assert.ok(encoded.chunkCount > 1);
+    assert.ok(encoded.chunks.every(chunk => getUtf8ByteLength(chunk) <= 64));
+    const decoded = decodeRecord(encoded,record => record.name === "暇人");
+    assert.equal(decoded.status,"ok");
+    assert.deepEqual(decoded.value,value);
+});
+
+test("record codec rejects corrupted chunk metadata and JSON",() => {
+    const encoded = encodeRecord({ value: "test" },() => true,16);
+    assert.equal(decodeRecord({...encoded,totalBytes:encoded.totalBytes + 1}).reason,"total_bytes_mismatch");
+    assert.equal(decodeRecord({...encoded,chunkCount:encoded.chunkCount + 1}).reason,"invalid_chunk_count");
+    assert.equal(decodeRecord({...encoded,maxChunkBytes:3}).reason,"invalid_chunk_limit");
+    assert.equal(decodeRecord({...encoded,chunks:["{"],chunkCount:1,totalBytes:1}).reason,"invalid_json");
+});
+
+test("record codec rejects schema failures and invalid chunk limits",() => {
+    assert.equal(encodeRecord({ value: 1 },() => false).reason,"validation_failed");
+    assert.equal(encodeRecord({ value: 1 },() => true,3).reason,"invalid_chunk_limit");
+    const encoded = encodeRecord({ value: 1 },() => true);
+    assert.equal(decodeRecord(encoded,() => false).reason,"validation_failed");
+});
