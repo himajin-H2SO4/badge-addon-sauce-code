@@ -89,7 +89,7 @@ function setBadgeDisplayOrder(player,ids) {
         return Promise.resolve({ status: "error",reason: "invalid_display_order" });
     }
     return updateBadgeRecord(player,record => {
-        if (JSON.stringify(record.displayOrder ?? record.displayOrderLegacy) === JSON.stringify(ids)) return false;
+        if (Array.isArray(record.displayOrder) && JSON.stringify(record.displayOrder) === JSON.stringify(ids)) return false;
         record.displayOrder = [...ids];
         return true;
     });
