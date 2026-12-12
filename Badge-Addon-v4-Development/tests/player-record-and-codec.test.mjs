@@ -317,6 +317,7 @@ test("badge state uses internal ownership and persists mutations",async() => {
     const seed = {
         ownedIds: ["alpha"],
         rankTagsAtMigration: [],
+        rankState: { normalOrder: [],lockedOrder: [],selectedNormal: null,selectedLocked: null,displayEnabled: true },
         displayOrderLegacy: null,
         displayOrderLegacyRaw: null,
         legacyMetadata: {}
@@ -337,6 +338,7 @@ test("badge state does not update cache when persistence fails",async() => {
     const seed = {
         ownedIds: ["alpha"],
         rankTagsAtMigration: [],
+        rankState: { normalOrder: [],lockedOrder: [],selectedNormal: null,selectedLocked: null,displayEnabled: true },
         displayOrderLegacy: null,
         displayOrderLegacyRaw: null,
         legacyMetadata: {}
@@ -355,6 +357,7 @@ test("badge state deduplicates repeated pending ownership requests",async() => {
     const seed = {
         ownedIds: [],
         rankTagsAtMigration: [],
+        rankState: { normalOrder: [],lockedOrder: [],selectedNormal: null,selectedLocked: null,displayEnabled: true },
         displayOrderLegacy: null,
         displayOrderLegacyRaw: null,
         legacyMetadata: {}
