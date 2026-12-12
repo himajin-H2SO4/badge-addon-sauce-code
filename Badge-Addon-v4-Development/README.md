@@ -338,3 +338,10 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Added a regression fixture covering all eight known gameplay-stat keys in the migrated `stats` logical record: playtime, login streak, last login date, total login days, movement distance, placed blocks, broken blocks, and placed/broken block-category breakdown JSON.
 - The fixture asserts exact value preservation, including fractional movement distance and the full category breakdown structure; this confirms migration payload grouping without claiming the high-frequency runtime has been switched over.
 - GitHub Actions run #151 for commit `af74d80e0bf610a2711623368b700c6018d53994` passed: 57 tests passed, 0 failed.
+
+### Gameplay-stat record validation hardening
+
+- Extended the stats record validator to check all migrated gameplay-stat fields, not only login-day fields: playtime, movement distance, placed/broken totals, and block-category breakdown JSON.
+- Numeric stats must be finite and nonnegative. Category JSON must contain only `placed`/`broken` groups, the seven known categories, and finite nonnegative counts. Malformed records are rejected rather than treated as empty/default data.
+- Added acceptance/rejection regression tests for valid migrated values, negative/non-numeric counters, malformed JSON, unknown categories, and invalid groups.
+- GitHub Actions run #153 for commit `e410a3e1fa12345495762cf9489358cf667a5a68` succeeded: 59 tests passed, 0 failed.
