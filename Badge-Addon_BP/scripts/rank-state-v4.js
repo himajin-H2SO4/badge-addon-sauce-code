@@ -1,3 +1,4 @@
+import { ADMIN_TAG } from "./config.js";
 import { getBadgeRecord,updateBadgeRecord } from "./badge-state-v4.js";
 
 function isRankTag(tag) {
@@ -85,12 +86,18 @@ function setRankDisplayEnabled(player,enabled) {
     });
 }
 
-async function selectRank(player,rankTag,canSelectLocked = false) {
+async function selectRank(player,rankTag) {
     const tags = readRankTags(player);
     if (tags.status !== "ok") return tags;
     if (!tags.all.includes(rankTag)) return { status: "error",reason: "rank_not_owned" };
     const locked = rankTag.endsWith("_locked");
-    if (locked && !canSelectLocked) return { status: "error",reason: "locked_rank_permission_required" };
+    if (locked) {
+        try {
+            if (!player.hasTag(ADMIN_TAG)) return { status: "error",reason: "locked_rank_permission_required" };
+        } catch {
+            return { status: "error",reason: "locked_rank_permission_check_failed" };
+        }
+    }
     const synced = await syncRankState(player);
     if (synced.status !== "ok") return synced;
     return updateBadgeRecord(player,record => {
