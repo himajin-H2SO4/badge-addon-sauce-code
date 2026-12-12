@@ -134,6 +134,10 @@ class MockPlayer {
         return [...this.tags];
     }
 
+    hasTag(tag) {
+        return this.tags.includes(tag);
+    }
+
     getDynamicProperty(id) {
         return this.properties.get(id);
     }
