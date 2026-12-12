@@ -146,3 +146,13 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - The migration snapshot now excludes the `badge:v4:` namespace. This prevents the runner's own marker and partially written v4 records from being copied into the legacy archive on retries.
 - Legacy display order is parsed into a validated string array while its original JSON string is retained separately. Legacy property values are validated as supported primitives or finite Vector3-shaped objects; violation records require positive numeric indexes and valid JSON objects.
 - Added mock tests for full migration, preservation of unknown tags, known-tag cleanup only after verification, already-migrated behavior, and retry after a partial record write. Test files are committed; GitHub Actions execution is not yet confirmed.
+
+### Paged violation-history migration
+
+- The v3.0.0 violation history is not capped by the source append function, so it must not be placed into one bounded JSON record.
+- The migration runner now stores violation summary/counters in the `violations` record and splits indexed history into separate `violations_000000`-style page records, 64 entries per page.
+- The summary records the page count. Reads validate each page's schema/index, entry IDs, JSON object payloads, duplicates, and the reconstructed contiguous legacy index/count relationship before accepting the complete player record.
+- The page count is guarded at 10,000 pages (up to 640,000 records) to prevent unbounded metadata-driven loops. This is a defensive implementation ceiling, not a claim that such a history size is practical for a Realm.
+- Pages are written before the summary that references them. Interrupted migrations remain in `writing` stage and rebuild pages from untouched legacy source data on retry. Stale pages beyond the current page count are ignored and reused/overwritten on later migrations.
+- Added a fixture test with 130 violation records, expecting three pages and complete reconstruction. Test files are committed; test execution is not confirmed.
+- Legacy rank tags are stored under `rankTagsAtMigration` to make clear they are a migration snapshot only; current rank ownership remains determined by live player tags.
