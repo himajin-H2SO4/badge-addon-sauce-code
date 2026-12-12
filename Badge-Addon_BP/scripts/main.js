@@ -192,6 +192,10 @@ function capturePlayerSnapshot(player) {
 function savePlayerSnapshot(snapshot) {
     const serialized = JSON.stringify(snapshot);
     const chunks = splitUtf8String(serialized,SNAPSHOT_CHUNK_BYTES);
+    if (chunks.length > 1000) {
+        console.warn(`[Badge] player snapshot exceeds the supported chunk count: ${snapshot.playerName}`);
+        return false;
+    }
     const metaId = `${PLAYER_SNAPSHOT_META_PREFIX}${snapshot.playerId}`;
     const previousRaw = world.getDynamicProperty(metaId);
     let previousMeta = null;
@@ -262,7 +266,7 @@ function readPlayerSnapshot(playerId) {
     } catch {
         return undefined;
     }
-    if (metadata.version !== 1 || metadata.playerId !== playerId || !Number.isInteger(metadata.chunkCount) || metadata.chunkCount < 1 || metadata.chunkCount > 1000) return undefined;
+    if (metadata.version !== 1 || metadata.playerId !== playerId || typeof metadata.generation !== "string" || typeof metadata.checksum !== "string" || !/^[0-9a-f]{64}$/.test(metadata.checksum) || !Number.isInteger(metadata.chunkCount) || metadata.chunkCount < 1 || metadata.chunkCount > 1000) return undefined;
 
     let serialized = "";
     for (let index = 0; index < metadata.chunkCount; index++) {
