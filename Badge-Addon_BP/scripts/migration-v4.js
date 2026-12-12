@@ -92,6 +92,9 @@ function validateProperty(id,value) {
     if (STRING_PROPERTIES.has(id)) {
         return typeof value === "string" ? { status: "ok" } : { status: "error",reason: "type_mismatch",property: id };
     }
+    if (id.startsWith("server:violation_record_") && !/^server:violation_record_\d+$/.test(id)) {
+        return { status: "error",reason: "invalid_property_id",property: id };
+    }
     if (JSON_PROPERTIES.has(id) || /^server:violation_record_\d+$/.test(id)) {
         if (typeof value !== "string") return { status: "error",reason: "type_mismatch",property: id };
         const parsed = parseJsonProperty(id,value);
@@ -131,7 +134,7 @@ function captureLegacyState(player,knownBadgeIds = []) {
         try {
             const value = player.getDynamicProperty(id);
             if (value === undefined) {
-                warnings.push({ reason: "property_disappeared_during_snapshot",property: id });
+                errors.push({ reason: "property_disappeared_during_snapshot",property: id });
                 continue;
             }
             const validation = validateProperty(id,value);
