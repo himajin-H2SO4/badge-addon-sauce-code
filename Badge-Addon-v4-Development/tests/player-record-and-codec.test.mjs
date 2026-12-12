@@ -120,7 +120,7 @@ test("player record validator rejects duplicate badge IDs and malformed violatio
 });
 
 import { readPlayerRecord,writePlayerRecord } from "../../Badge-Addon_BP/scripts/record-store-v4.js";
-import { addBadgeOwnership,getOwnedBadgeIds,loadBadgeState,ownsBadge,removeBadgeOwnership } from "../../Badge-Addon_BP/scripts/badge-state-v4.js";
+import { addBadgeOwnership,appendBadgeManagementHistory,getBadgeEarnedAt,getBadgeManagementHistory,getOwnedBadgeIds,loadBadgeState,ownsBadge,removeBadgeOwnership,setBadgeEarnedAt,validateBadgeRecord } from "../../Badge-Addon_BP/scripts/badge-state-v4.js";
 
 class MockPlayer {
     constructor() {
@@ -427,6 +427,11 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/incrementProgressNumber\(player,BUG_REPORT_PROPERTY\)/);
     assert.doesNotMatch(main,/getStringArrayProperty\(player,BREAD_PROPERTY\)/);
     assert.doesNotMatch(main,/getNumberProperty\(player,BUG_REPORT_PROPERTY\)/);
+    assert.match(main,/setBadgeEarnedAt\(player,id,Date\.now\(\)\)/);
+    assert.match(main,/getBadgeEarnedAt\(player,badge\.id\)/);
+    assert.match(main,/getBadgeManagementHistory\(target\)/);
+    assert.doesNotMatch(main,/BADGE_EARNED_AT_PROPERTY/);
+    assert.doesNotMatch(main,/BADGE_MANAGEMENT_HISTORY_PROPERTY/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
@@ -756,4 +761,47 @@ test("progress fallback preserves malformed legacy counters",async() => {
     assert.equal(result.status,"error");
     assert.equal(result.reason,"legacy_progress_number_invalid");
     assert.equal(player.getDynamicProperty("badge:approved_bug_reports"),"invalid");
+});
+
+test("badge earned timestamps and management history use the internal badge record",async() => {
+    const player = new MockPlayer();
+    const record = {
+        ownedIds: ["play-1"],
+        rankTagsAtMigration: [],
+        rankState: { normalOrder: [],lockedOrder: [],selectedNormal: null,selectedLocked: null,displayEnabled: true },
+        displayOrderLegacy: null,
+        displayOrderLegacyRaw: null,
+        legacyMetadata: {}
+    };
+    await writePlayerRecord(player,"badges",record);
+    assert.equal((await loadBadgeState(player)).status,"ok");
+    const earned = await setBadgeEarnedAt(player,"play-1",123456);
+    assert.equal(earned.status,"ok");
+    assert.equal(getBadgeEarnedAt(player,"play-1"),123456);
+    const entry = { type: "count_adjustment",kind: "idea",before: 1,delta: 2,after: 3,reason: "test",admin: "admin",at: 123456 };
+    const history = await appendBadgeManagementHistory(player,entry);
+    assert.equal(history.status,"ok");
+    assert.deepEqual(getBadgeManagementHistory(player),[entry]);
+    assert.equal(validateBadgeRecord(readPlayerRecord(player,"badges").value),true);
+    player.failKey = "badge:v4:rec:badges:slot:1:chunk:0";
+    const failed = await setBadgeEarnedAt(player,"play-1",999999);
+    assert.equal(failed.status,"error");
+    assert.equal(getBadgeEarnedAt(player,"play-1"),123456);
+});
+
+test("badge record validator rejects malformed earned timestamps and management history",() => {
+    const base = {
+        ownedIds: [],
+        rankTagsAtMigration: [],
+        rankState: { normalOrder: [],lockedOrder: [],selectedNormal: null,selectedLocked: null,displayEnabled: true },
+        displayOrderLegacy: null,
+        displayOrderLegacyRaw: null,
+        legacyMetadata: {}
+    };
+    const invalidEarned = structuredClone(base);
+    invalidEarned.legacyMetadata["badge:earned_at_v1"] = "{bad";
+    assert.equal(validateBadgeRecord(invalidEarned),false);
+    const invalidHistory = structuredClone(base);
+    invalidHistory.legacyMetadata["badge:management_history_v1"] = JSON.stringify([{ type: "count_adjustment",kind: "idea",before: 1,delta: 1,after: 9,reason: "bad",admin: "admin",at: 1 }]);
+    assert.equal(validateBadgeRecord(invalidHistory),false);
 });
