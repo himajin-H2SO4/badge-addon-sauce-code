@@ -9,8 +9,6 @@ import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 
 import {
     BETA_PLAYER_IDS,
-    OLD_BADGE_PREFIX,
-    BADGE_PREFIX,
     ADMIN_TAG,
     SERVER_ADMIN_TAG,
     MENU_ITEM_ID,
@@ -29,11 +27,12 @@ import {
 } from "./config.js";
 
 import { BADGES, BADGE_RARITIES } from "./badges.js";
+import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
+import { addBadgeOwnership,getBadgeRecord,getOwnedBadgeIds,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
 
 const VERSION = "v3.0.0";
 
 
-const MIGRATION_PROPERTY = "badge:migration_v1";
 const DISPLAY_PROPERTY = "badge:display_order_v1";
 const WAS_OPERATOR_PROPERTY = "badge:was_operator_v1";
 
@@ -110,9 +109,7 @@ const BADGE_TIERS = [
     ["grief-1", "grief-2", "grief-3", "grief-4", "grief-5"]
 ];
 
-const tagFor = id => `${BADGE_PREFIX}${id}`;
-const ownsBadge = (player, id) => player.hasTag(tagFor(id));
-const getOwnedBadges = player => BADGES.filter(b => ownsBadge(player, b.id));
+const getOwnedBadges = player => BADGES.filter(b => ownsBadge(player,b.id));
 
 const glyphFor = id =>
     BADGE_ICONS[id] === undefined
@@ -599,35 +596,29 @@ function refreshNameTag(player) {
     }
 }
 
-function awardBadge(player, id, notify = true) {
+async function awardBadge(player,id,notify = true) {
     if (!BADGES.some(b => b.id === id)) return false;
-    if (ownsBadge(player, id)) return false;
-
-    player.addTag(tagFor(id));
-    setBadgeEarnedAt(player,id,Date.now());
-
+    const ownership = await addBadgeOwnership(player,id);
+    if (ownership.status !== "ok") {
+        console.warn(`[Badge] ownership save failed for ${player.name}: ${ownership.reason}`);
+        return false;
+    }
+    if (!ownership.changed) return false;
+    try {
+        setBadgeEarnedAt(player,id,Date.now());
+    } catch (error) {
+        console.warn(`[Badge] earned-at save failed for ${player.name}: ${error}`);
+    }
     if (notify) {
         const badge = BADGES.find(b => b.id === id);
-
-        player.sendMessage(
-            `§aバッジを獲得しました! §r${formatBadgeLabel(badge)}`
-        );
-
-        playBadgeSound(player, id);
+        player.sendMessage(`§aバッジを獲得しました! §r${formatBadgeLabel(badge)}`);
+        playBadgeSound(player,id);
     }
-
     const currentOrder = getDisplayOrder(player);
-    const normalized = normalizeDisplayOrder(player, currentOrder);
-
-    player.setDynamicProperty(
-        DISPLAY_PROPERTY,
-        JSON.stringify(normalized)
-    );
-
+    saveDisplayOrder(player,currentOrder);
     refreshNameTag(player);
     return true;
 }
-
 function playBadgeSound(player, badgeId) {
     const badge = BADGES.find(b => b.id === badgeId);
 
@@ -642,24 +633,6 @@ function playBadgeSound(player, badgeId) {
     } catch (error) {
         console.warn(`[Badge] sound playback failed: ${error}`);
     }
-}
-
-function migrateOldBadgeTags(player) {
-    if (player.getDynamicProperty(MIGRATION_PROPERTY) === true) return;
-
-    const oldTags = player.getTags().filter(tag =>
-        tag.startsWith(OLD_BADGE_PREFIX) && tag !== ADMIN_TAG
-    );
-
-    if (oldTags.length > 0) {
-        awardBadge(player, "beta", true);
-    }
-
-    for (const tag of oldTags) {
-        player.removeTag(tag);
-    }
-
-    player.setDynamicProperty(MIGRATION_PROPERTY, true);
 }
 
 function syncOperatorBadge(player) {
@@ -791,9 +764,14 @@ function saveMovementDistances() {
     }
 }
 
-function revokeConditionBadge(player,id,reason) {
+async function revokeConditionBadge(player,id,reason) {
     if (!ownsBadge(player,id)) return false;
-    player.removeTag(tagFor(id));
+    const ownership = await removeBadgeOwnership(player,id);
+    if (ownership.status !== "ok") {
+        console.warn(`[Badge] ownership revoke failed for ${player.name}: ${ownership.reason}`);
+        return false;
+    }
+    if (!ownership.changed) return false;
     appendBadgeManagementHistory(player,{type:"badge_revoked",badgeId:id,reason,admin:"system",at:Date.now()});
     const currentOrder = getDisplayOrder(player).filter(badgeId => badgeId !== id);
     saveDisplayOrder(player,currentOrder);
@@ -801,7 +779,6 @@ function revokeConditionBadge(player,id,reason) {
     player.sendMessage(`§e条件を満たさなくなったため「${BADGES.find(b => b.id === id)?.name ?? id}」バッジが解除されました。`);
     return true;
 }
-
 function checkMovementAndPlacementBadges(player) {
     const distance = getNumberProperty(player,DISTANCE_PROPERTY);
     const placed = getNumberProperty(player,PLACE_PROPERTY);
@@ -1059,40 +1036,48 @@ function checkAllBadgeConditions(player) {
     checkCollectionBadges(player);
 }
 
-function initializePlayer(player, isJoining = false) {
-    migrateOldBadgeTags(player);
-    checkViolationDecay(player);
-
-    if (BETA_PLAYER_IDS.includes(player.id)) {
-        awardBadge(player, "beta", true);
+async function initializePlayer(player,isJoining = false) {
+    const migration = await runLegacyMigrationV4(player,BADGES.map(badge => badge.id));
+    if (migration.status !== "ok") {
+        console.warn(`[Badge] migration blocked for ${player.name}: ${migration.reason}`);
+        try {
+            player.sendMessage("§cバッジデータの確認に失敗したため、一部機能を停止しました。管理者に連絡してください。");
+        } catch {
+        }
+        return false;
     }
-
+    const loaded = await loadBadgeState(player);
+    if (loaded.status !== "ok") {
+        console.warn(`[Badge] badge state load failed for ${player.name}: ${loaded.reason}`);
+        try {
+            player.sendMessage("§cバッジデータを読み込めませんでした。管理者に連絡してください。");
+        } catch {
+        }
+        return false;
+    }
+    checkViolationDecay(player);
+    if (BETA_PLAYER_IDS.includes(player.id)) {
+        awardBadge(player,"beta",true);
+    }
     syncOperatorBadge(player);
-
     if (isJoining) {
         updateLoginStreak(player);
         checkChristmasLogin(player);
-
-        player.sendMessage(
-            "§d[バッジ] §fコンパスをシフトしながら使用すると、バッジメニューを開けます。"
-        );
+        player.sendMessage("§d[バッジ] §fコンパスをシフトしながら使用すると、バッジメニューを開けます。");
     }
-
     if (typeof player.getDynamicProperty(DISPLAY_PROPERTY) !== "string") {
         const defaults = getDisplayableBadges(player)
             .map(b => b.id)
-            .slice(0, MAX_DISPLAY_BADGES);
-
-        saveDisplayOrder(player, defaults);
+            .slice(0,MAX_DISPLAY_BADGES);
+        saveDisplayOrder(player,defaults);
     } else {
-        const current = getStringArrayProperty(player, DISPLAY_PROPERTY);
-        saveDisplayOrder(player, current);
+        const current = getStringArrayProperty(player,DISPLAY_PROPERTY);
+        saveDisplayOrder(player,current);
     }
-
     refreshNameTag(player);
     checkAllBadgeConditions(player);
+    return true;
 }
-
 async function showIssuedDiscordVerifyCodeForm(player, discordUsername) {
     const issuedCode = createBundledDiscordAuthCode(player, discordUsername);
     if (!issuedCode) {
@@ -2092,7 +2077,7 @@ async function showManualBadgeGrantList(admin,target) {
         admin.sendMessage("§c付与理由を入力してください。");
         return showManualBadgeGrantList(admin,target);
     }
-    if (awardBadge(target,badge.id,true)) {
+    if (await awardBadge(target,badge.id,true)) {
         appendBadgeManagementHistory(target,{type:"manual_grant",badgeId:badge.id,reason,admin:admin.name,at:Date.now()});
         admin.sendMessage(`§a${target.name} に「${badge.name}」を付与しました。`);
     }
@@ -2134,16 +2119,23 @@ async function showBugReportPlayerList(admin) {
 
 system.run(() => {
     for (const player of world.getAllPlayers()) {
-        initializePlayer(player, false);
+        initializePlayer(player,false).catch(error => {
+            console.warn(`[Badge] player initialization failed for ${player.name}: ${error}`);
+        });
     }
 });
 
 world.afterEvents.playerSpawn.subscribe(event => {
     if (!event.initialSpawn) return;
-
     system.run(() => {
-        initializePlayer(event.player, true);
+        initializePlayer(event.player,true).catch(error => {
+            console.warn(`[Badge] player initialization failed for ${event.player.name}: ${error}`);
+        });
     });
+});
+
+world.afterEvents.playerLeave.subscribe(event => {
+    unloadBadgeState(event.playerId);
 });
 
 world.afterEvents.itemUse.subscribe(event => {
