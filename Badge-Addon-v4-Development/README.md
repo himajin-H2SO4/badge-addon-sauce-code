@@ -69,3 +69,10 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - This payload is an intermediate migration representation only. It deliberately does not choose the eventual Dynamic Property layout or other storage backend; the storage design decision remains open pending capacity, performance, persistence, identity, and migration research.
 - Ran a Node.js fixture test against the same module logic: 10 assertions passed, covering successful extraction, tag-family separation, duplicate tag de-duplication, unknown property/vector preservation, source immutability, and rejection of invalid snapshots/tags. This is not a Bedrock Script API runtime test.
 - No player data is written, no legacy tag/property is deleted, and no migration-complete marker is set.
+
+### Storage architecture research
+
+- Added [storage-research-v4.md](./storage-research-v4.md) with current Microsoft Learn API facts and candidate trade-offs.
+- Provisional candidate: player-scoped Dynamic Properties for canonical player records, a compact world-scoped directory/schema index, and no canonical scoreboard storage. This is not a final choice; capacity/performance/Realm behavior still require tests.
+- Stable Entity `id` is documented as consistent across loads of a world instance; Player `persistentId` remains pre-release in current docs and is not adopted.
+- Dynamic Property string values are limited to 32,767 bytes per the 1.20.40 release notes; total per-entity byte count is diagnostic, not a documented hard capacity. `setDynamicProperties` does not document transaction atomicity.
