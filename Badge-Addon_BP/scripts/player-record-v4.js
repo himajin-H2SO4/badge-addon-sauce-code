@@ -62,7 +62,7 @@ function isLegacyPropertyValue(value) {
         && Number.isFinite(value.z);
 }
 
-function validatePropertyMap(value) {
+function validateLegacyPropertyMap(value) {
     return isObject(value) && Object.entries(value).every(([id,item]) =>
         typeof id === "string"
         && id.length > 0
@@ -75,7 +75,7 @@ function validateMigrationPayload(payload) {
     if (!isObject(payload) || payload.status !== "ok") return false;
     if (payload.format !== "badge-v4-migration-payload-v1") return false;
     if (typeof payload.playerId !== "string" || payload.playerId.length === 0) return false;
-    if (!validatePropertyMap(payload.legacyProperties)) return false;
+    if (!validateLegacyPropertyMap(payload.legacyProperties)) return false;
     const arrays = [
         payload.legacyTags,
         payload.badgeOwnership,
@@ -160,8 +160,8 @@ function buildPlayerRecordV4(payload) {
             records[group][id] = value;
         } else if (id.startsWith("server:violation_record_")) {
             const suffix = id.slice("server:violation_record_".length);
-            if (/^[1-9]\d*$/.test(suffix)) records.violations.records[suffix] = value;
-            else records.legacy.unclassifiedProperties[id] = value;
+            if (!/^[1-9]\d*$/.test(suffix)) return { status: "error",reason: "invalid_violation_record_id" };
+            records.violations.records[suffix] = value;
         } else {
             records.legacy.unclassifiedProperties[id] = value;
         }
@@ -174,7 +174,7 @@ function buildPlayerRecordV4(payload) {
     };
 }
 
-function validatePropertyMap(properties) {
+function validateStoredPropertyMap(properties) {
     if (!isObject(properties)) return false;
     for (const [id,value] of Object.entries(properties)) {
         if (validateProperty(id,value).status !== "ok") return false;
@@ -192,7 +192,7 @@ function validatePlayerRecordV4(record) {
     const { stats,badges,progress,profile,integrations,violations,legacy } = record.records;
     const integrationProperties = { ...integrations };
     delete integrationProperties.legacyTags;
-    if (!validatePropertyMap(stats) || !validatePropertyMap(progress) || !validatePropertyMap(profile) || !validatePropertyMap(integrationProperties)) return false;
+    if (!validateStoredPropertyMap(stats) || !validateStoredPropertyMap(progress) || !validateStoredPropertyMap(profile) || !validateStoredPropertyMap(integrationProperties)) return false;
     if (!validateStringArray(badges.ownedIds) || new Set(badges.ownedIds).size !== badges.ownedIds.length) return false;
     if (!validateStringArray(badges.rankTagsAtMigration) || new Set(badges.rankTagsAtMigration).size !== badges.rankTagsAtMigration.length) return false;
     if (badges.rankTagsAtMigration.some(tag => !tag.startsWith("rank_"))) return false;
@@ -205,7 +205,7 @@ function validatePlayerRecordV4(record) {
     if (rankState.selectedNormal !== null && !rankState.normalOrder.includes(rankState.selectedNormal)) return false;
     if (rankState.selectedLocked !== null && !rankState.lockedOrder.includes(rankState.selectedLocked)) return false;
     if (typeof rankState.displayEnabled !== "boolean") return false;
-    if (!isObject(badges.legacyMetadata) || !validatePropertyMap(badges.legacyMetadata)) return false;
+    if (!isObject(badges.legacyMetadata) || !validateStoredPropertyMap(badges.legacyMetadata)) return false;
     if (badges.displayOrderLegacy !== null && !validateStringArray(badges.displayOrderLegacy)) return false;
     if (badges.displayOrderLegacyRaw !== null && typeof badges.displayOrderLegacyRaw !== "string") return false;
     if (badges.displayOrderLegacyRaw === null && badges.displayOrderLegacy !== null) return false;
@@ -222,7 +222,7 @@ function validatePlayerRecordV4(record) {
     if (!validateStringArray(integrations.legacyTags)) return false;
     if (!isObject(violations.records)) return false;
     for (const [id,value] of Object.entries(violations.records)) {
-        if (!/^[1-9]\\d*$/.test(id) || typeof value !== "string") return false;
+        if (!/^[1-9]\d*$/.test(id) || typeof value !== "string") return false;
         if (validateProperty("server:violation_record_" + id,value).status !== "ok") return false;
     }
     const violationIndexes = Object.keys(violations.records).map(Number).sort((a,b) => a - b);
@@ -234,11 +234,11 @@ function validatePlayerRecordV4(record) {
         return false;
     }
     if (violations.recordPageCount !== undefined && violations.recordPageCount !== null && (!Number.isInteger(violations.recordPageCount) || violations.recordPageCount < 0)) return false;
-    for (const key of ["underscoreTags","unknownBadgeTags","permissionTags","unclassifiedTags"]) {
+    for (const key of ["rawTags","underscoreTags","unknownBadgeTags","permissionTags","progressTags","unclassifiedTags"]) {
         if (!validateStringArray(legacy[key])) return false;
     }
     if (!Array.isArray(legacy.warnings) || legacy.warnings.some(warning => !isObject(warning) || typeof warning.reason !== "string")) return false;
-    if (!validatePropertyMap(legacy.unclassifiedProperties)) return false;
+    if (!validateStoredPropertyMap(legacy.unclassifiedProperties)) return false;
     return true;
 }
 
