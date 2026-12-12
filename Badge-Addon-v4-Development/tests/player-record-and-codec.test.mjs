@@ -44,6 +44,8 @@ test("player record groups known legacy values and retains unknown values",() =>
     assert.equal(record.records.profile["badge:public_profile"],false);
     assert.equal(record.records.integrations["badge:discord_username_v1"],"example_user");
     assert.deepEqual(record.records.integrations.legacyTags,["luminote_installed"]);
+    assert.deepEqual(record.records.legacy.rawTags,["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","future_tag"]);
+    assert.deepEqual(record.records.legacy.progressTags,["stamp_1"]);
     assert.equal(record.records.violations.records["0"],"{\"id\":0}");
     assert.equal(record.records.violations.recordCountLegacy,1);
     assert.deepEqual(record.records.legacy.unclassifiedProperties["custom:future_property"],{x:1,y:2,z:3});
