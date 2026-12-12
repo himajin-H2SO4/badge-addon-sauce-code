@@ -44,7 +44,7 @@ function validateMigrationState(value) {
         && value.updatedAt >= 0;
 }
 
-function readAllPlayerRecords(player) {
+async function readAllPlayerRecords(player,yieldTick = async() => {}) {
     const records = {};
     let presentCount = 0;
     for (const group of RECORD_GROUPS) {
@@ -79,6 +79,7 @@ function readAllPlayerRecords(player) {
             }
             mergedRecords[entry.id] = entry.value;
         }
+        if (yieldTick && (pageIndex + 1) % 32 === 0) await yieldTick();
     }
     violations.records = mergedRecords;
     const record = {
@@ -124,8 +125,8 @@ function removeMigratedBadgeTags(player,ownedIds) {
     return { status: "ok" };
 }
 
-async function finishMigrationCleanup(player) {
-    const verified = readAllPlayerRecords(player);
+async function finishMigrationCleanup(player,yieldTick) {
+    const verified = await readAllPlayerRecords(player,yieldTick);
     if (verified.status !== "ok") return { status: "error",reason: "migration_records_not_verified",detail: verified };
     const removed = removeMigratedBadgeTags(player,verified.record.records.badges.ownedIds);
     if (removed.status !== "ok") return removed;
@@ -158,7 +159,7 @@ function createViolationPages(record) {
     return { status: "ok",pages };
 }
 
-async function buildAndWriteLegacyRecords(player,knownBadgeIds) {
+async function buildAndWriteLegacyRecords(player,knownBadgeIds,yieldTick) {
     const snapshot = captureLegacyState(player,knownBadgeIds);
     if (snapshot.status !== "ok") return { status: "error",reason: "legacy_snapshot_failed",detail: snapshot };
     const payload = buildMigrationPayload(snapshot,knownBadgeIds);
@@ -167,11 +168,13 @@ async function buildAndWriteLegacyRecords(player,knownBadgeIds) {
     if (!validatePlayerRecordV4(record)) return { status: "error",reason: "new_player_record_validation_failed" };
     const pageResult = createViolationPages(record);
     if (pageResult.status !== "ok") return pageResult;
-    for (const page of pageResult.pages) {
+    for (let index = 0; index < pageResult.pages.length; index++) {
+        const page = pageResult.pages[index];
         const written = await writePlayerRecord(player,page.id,page.value,value => validateViolationPage(value,page.value.pageIndex));
         if (written.status !== "ok") {
             return { status: "error",reason: "violation_page_write_failed",pageId: page.id,detail: written };
         }
+        if (yieldTick && (index + 1) % 8 === 0) await yieldTick();
     }
     const groupsForStorage = {
         ...record.records,
@@ -186,7 +189,7 @@ async function buildAndWriteLegacyRecords(player,knownBadgeIds) {
             return { status: "error",reason: "player_record_write_failed",group,detail: written };
         }
     }
-    const verified = readAllPlayerRecords(player);
+    const verified = await readAllPlayerRecords(player,yieldTick);
     if (verified.status !== "ok") {
         return { status: "error",reason: "player_record_set_verification_failed",detail: verified };
     }
@@ -198,7 +201,7 @@ async function buildAndWriteLegacyRecords(player,knownBadgeIds) {
     return { status: "ok",record: verified.record };
 }
 
-async function runLegacyMigrationUnlocked(player,knownBadgeIds = []) {
+async function runLegacyMigrationUnlocked(player,knownBadgeIds = [],yieldTick = async() => {}) {
     if (!player || typeof player.id !== "string" || player.id.length === 0) {
         return { status: "error",reason: "invalid_player" };
     }
@@ -212,9 +215,9 @@ async function runLegacyMigrationUnlocked(player,knownBadgeIds = []) {
     if (marker.status === "ok") {
         if (marker.value.playerId !== player.id) return { status: "error",reason: "migration_marker_player_mismatch" };
         if (marker.value.stage === "complete") return { status: "ok",reason: "already_migrated" };
-        if (marker.value.stage === "cleanup_pending") return finishMigrationCleanup(player);
+        if (marker.value.stage === "cleanup_pending") return finishMigrationCleanup(player,yieldTick);
     }
-    const existing = readAllPlayerRecords(player);
+    const existing = await readAllPlayerRecords(player,yieldTick);
     if (existing.status === "error" && marker.status === "missing") {
         return { status: "error",reason: "existing_v4_records_unresolved",detail: existing };
     }
@@ -227,16 +230,16 @@ async function runLegacyMigrationUnlocked(player,knownBadgeIds = []) {
         const writing = await writeMigrationState(player,"writing");
         if (writing.status !== "ok") return { status: "error",reason: "migration_writing_marker_failed",detail: writing };
     }
-    const built = await buildAndWriteLegacyRecords(player,knownBadgeIds);
+    const built = await buildAndWriteLegacyRecords(player,knownBadgeIds,yieldTick);
     if (built.status !== "ok") return built;
     const pending = await writeMigrationState(player,"cleanup_pending");
     if (pending.status !== "ok") return { status: "error",reason: "migration_pending_marker_failed",detail: pending };
-    return finishMigrationCleanup(player);
+    return finishMigrationCleanup(player,yieldTick);
 }
 
-function runLegacyMigrationV4(player,knownBadgeIds = []) {
-    const current = migrationQueue.catch(() => undefined).then(() => runLegacyMigrationUnlocked(player,knownBadgeIds));
-    migrationQueue = current.catch(() => undefined);
+function runLegacyMigrationV4(player,knownBadgeIds = [],yieldTick = async() => {}) {
+    const current = migrationQueue.catch(() => undefined).then(() => runLegacyMigrationUnlocked(player,knownBadgeIds,yieldTick));
+    migrationQueue = current.catch(() => undefined).then(() => yieldTick()).catch(() => undefined);
     return current;
 }
 
