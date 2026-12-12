@@ -287,3 +287,8 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Existing marker values are preserved during migration and validated as booleans. Operator transitions await verified record updates while retaining the existing current-OP/former-OP badge behavior.
 - GitHub Actions run #121 for commit `c35deb65aa27c569e15aefafa493b0d542283420` succeeded: all BP script syntax checks passed; Node regression tests reported 44 passed, 0 failed.
 - Bedrock/Realms runtime behavior remains untested.
+
+### Display-order validation follow-up
+
+- The canonical v4 `displayOrder` field and setter now enforce the configured maximum of 10 entries as well as unique, nonempty IDs. The legacy archived order remains readable and is normalized during initialization.
+- GitHub Actions run #123 for commit `e56bda73aacc22e489e1a75f3ef5fdc3bd74ff4e` succeeded: all BP script syntax checks passed; Node regression tests reported 44 passed, 0 failed.
