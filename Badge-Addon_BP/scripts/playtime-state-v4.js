@@ -21,7 +21,7 @@ function advancePlaytimeState(state) {
     if (!isValidPlaytimeState(state)) return { status: "error",reason: "invalid_playtime_state" };
     const pendingSeconds = state.pendingSeconds + 1;
     const totalSeconds = state.savedSeconds + pendingSeconds;
-    if (!Number.isSafeInteger(pendingSeconds) || !Number.isFinite(totalSeconds)) return { status: "error",reason: "playtime_overflow" };
+    if (!Number.isSafeInteger(pendingSeconds) || !Number.isFinite(totalSeconds) || totalSeconds <= state.savedSeconds + state.pendingSeconds) return { status: "error",reason: "playtime_overflow" };
     state.pendingSeconds = pendingSeconds;
     return {
         status: "ok",
