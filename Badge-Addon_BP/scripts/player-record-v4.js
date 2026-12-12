@@ -1,0 +1,148 @@
+const PROPERTY_GROUPS = Object.freeze({
+    stats: new Set([
+        "badge:playtime_seconds",
+        "badge:login_streak",
+        "badge:last_login_date",
+        "badge:total_login_days",
+        "badge:move_distance",
+        "badge:placed_blocks",
+        "badge:broken_blocks",
+        "badge:block_category_counts"
+    ]),
+    badges: new Set([
+        "badge:display_order_v1",
+        "badge:earned_at_v1",
+        "badge:management_history_v1",
+        "badge:migration_v1",
+        "badge:was_operator_v1",
+        "badge:rank_display"
+    ]),
+    progress: new Set([
+        "badge:bread_collection",
+        "badge:unhealthy_bread_collection_v1",
+        "badge:xmas_bread_collection",
+        "badge:xmas_snowman_count",
+        "badge:approved_bug_reports",
+        "badge:idea_adoptions",
+        "badge:approved_grief_reports"
+    ]),
+    profile: new Set([
+        "badge:public_profile",
+        "badge:public_stats",
+        "badge:public_ranking",
+        "badge:public_badges"
+    ]),
+    integrations: new Set([
+        "badge:discord_linked_v1",
+        "badge:discord_username_v1"
+    ]),
+    violations: new Set([
+        "server:violation_points",
+        "server:violation_last_add",
+        "server:violation_decay_periods",
+        "server:violation_decay_check_day",
+        "server:violation_record_count"
+    ])
+});
+
+const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+function validateMigrationPayload(payload) {
+    if (!isObject(payload) || payload.status !== "ok") return false;
+    if (payload.format !== "badge-v4-migration-payload-v1") return false;
+    if (typeof payload.playerId !== "string" || payload.playerId.length === 0) return false;
+    if (!isObject(payload.legacyProperties) || !Array.isArray(payload.legacyTags)) return false;
+    if (!Array.isArray(payload.badgeOwnership) || !Array.isArray(payload.unknownBadgeTags)) return false;
+    if (!Array.isArray(payload.rankOwnershipTags) || !Array.isArray(payload.permissionTags)) return false;
+    if (!Array.isArray(payload.legacyUnderscoreTags) || !Array.isArray(payload.progressTags)) return false;
+    if (!Array.isArray(payload.integrationTags) || !Array.isArray(payload.unclassifiedTags)) return false;
+    return true;
+}
+
+function buildPlayerRecordV4(payload) {
+    if (!validateMigrationPayload(payload)) {
+        return { status: "error",reason: "invalid_migration_payload" };
+    }
+    const records = {
+        stats: {},
+        badges: {
+            ownedIds: [...new Set(payload.badgeOwnership)],
+            rankTags: [...new Set(payload.rankOwnershipTags)],
+            displayOrderLegacy: null,
+            legacyMetadata: {}
+        },
+        progress: {},
+        profile: {},
+        integrations: {
+            legacyTags: [...new Set(payload.integrationTags)]
+        },
+        violations: {
+            records: {}
+        },
+        legacy: {
+            underscoreTags: [...new Set(payload.legacyUnderscoreTags)],
+            unknownBadgeTags: [...new Set(payload.unknownBadgeTags)],
+            permissionTags: [...new Set(payload.permissionTags)],
+            unclassifiedTags: [...new Set(payload.unclassifiedTags)],
+            unclassifiedProperties: {},
+            warnings: Array.isArray(payload.sourceWarnings) ? [...payload.sourceWarnings] : []
+        }
+    };
+    for (const [id,value] of Object.entries(payload.legacyProperties)) {
+        let group = null;
+        for (const [name,keys] of Object.entries(PROPERTY_GROUPS)) {
+            if (keys.has(id)) {
+                group = name;
+                break;
+            }
+        }
+        if (group === "badges") {
+            if (id === "badge:display_order_v1") records.badges.displayOrderLegacy = value;
+            else records.badges.legacyMetadata[id] = value;
+        } else if (group === "violations") {
+            if (id === "server:violation_record_count") records.violations.recordCountLegacy = value;
+            else records.violations[id] = value;
+        } else if (group) {
+            records[group][id] = value;
+        } else if (id.startsWith("server:violation_record_")) {
+            const suffix = id.slice("server:violation_record_".length);
+            if (/^\d+$/.test(suffix)) records.violations.records[suffix] = value;
+            else records.legacy.unclassifiedProperties[id] = value;
+        } else {
+            records.legacy.unclassifiedProperties[id] = value;
+        }
+    }
+    return {
+        status: "ok",
+        format: "badge-v4-player-record-v1",
+        playerId: payload.playerId,
+        records
+    };
+}
+
+function validatePlayerRecordV4(record) {
+    if (!isObject(record) || record.status !== "ok") return false;
+    if (record.format !== "badge-v4-player-record-v1") return false;
+    if (typeof record.playerId !== "string" || record.playerId.length === 0) return false;
+    if (!isObject(record.records)) return false;
+    const groups = ["stats","badges","progress","profile","integrations","violations","legacy"];
+    if (groups.some(group => !isObject(record.records[group]))) return false;
+    const badges = record.records.badges;
+    if (!Array.isArray(badges.ownedIds) || !Array.isArray(badges.rankTags)) return false;
+    if (!isObject(badges.legacyMetadata)) return false;
+    if (badges.displayOrderLegacy !== null && !Array.isArray(badges.displayOrderLegacy)) return false;
+    const violations = record.records.violations;
+    if (!isObject(violations.records)) return false;
+    const legacy = record.records.legacy;
+    for (const key of ["underscoreTags","unknownBadgeTags","permissionTags","unclassifiedTags","warnings"]) {
+        if (!Array.isArray(legacy[key])) return false;
+    }
+    if (!isObject(legacy.unclassifiedProperties)) return false;
+    return true;
+}
+
+export {
+    buildPlayerRecordV4,
+    validateMigrationPayload,
+    validatePlayerRecordV4
+};
