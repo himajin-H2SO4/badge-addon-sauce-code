@@ -2426,7 +2426,12 @@ async function showBugReportPlayerList(admin) {
 
 system.run(() => {
     for (const player of world.getAllPlayers()) {
-        initializePlayer(player, false);
+        try {
+            initializePlayer(player,false);
+            savePlayerSnapshot(capturePlayerSnapshot(player));
+        } catch (error) {
+            console.warn(`[Badge] startup initialization failed for ${player.name}: ${error}`);
+        }
     }
 });
 
@@ -2434,7 +2439,12 @@ world.afterEvents.playerSpawn.subscribe(event => {
     if (!event.initialSpawn) return;
 
     system.run(() => {
-        initializePlayer(event.player, true);
+        try {
+            initializePlayer(event.player,true);
+            savePlayerSnapshot(capturePlayerSnapshot(event.player));
+        } catch (error) {
+            console.warn(`[Badge] join initialization failed for ${event.player.name}: ${error}`);
+        }
     });
 });
 
