@@ -301,3 +301,11 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Transient write failures are retried without incrementing a date twice; invalid stored values are warned once and left untouched.
 - GitHub Actions run #133 for commit `cee9b511c7202984896ff15520d642f1bbcb9547` succeeded: all BP script syntax checks passed; Node regression tests reported 47 passed, 0 failed.
 - Actual midnight timing and persistence still require Bedrock/Realms runtime testing.
+
+### Login statistics runtime adapter
+
+- Added `stats-state-v4.js` for cumulative login days, consecutive login days, and last-login date. These values now read/write the versioned `stats` record; the legacy Dynamic Property values are merged once during adapter upgrade and then no longer used by main runtime.
+- The persisted `_v4LoginAdapter: 1` marker prevents stale legacy values from overriding later v4 updates. Other stats fields remain in the record as preserved migration data but continue to use legacy Dynamic Properties at runtime pending high-frequency performance testing.
+- Initialization loads login statistics before enabling badge/menu state. Login-day updates use the pure JST transition helper and verified record writes; profile, admin information, and the login-days ranking now read the record cache.
+- GitHub Actions run #137 for commit `92a23dc9585aceb47c506eddaed7abb5385eb98a` succeeded: all BP script syntax checks passed; Node regression tests reported 50 passed, 0 failed.
+- Bedrock/Realms persistence and actual midnight runtime behavior remain untested.
