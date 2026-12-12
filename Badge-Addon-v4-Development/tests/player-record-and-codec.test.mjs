@@ -120,7 +120,7 @@ test("player record validator rejects duplicate badge IDs and malformed violatio
 });
 
 import { readPlayerRecord,writePlayerRecord } from "../../Badge-Addon_BP/scripts/record-store-v4.js";
-import { addBadgeOwnership,appendBadgeManagementHistory,getBadgeEarnedAt,getBadgeManagementHistory,getOwnedBadgeIds,loadBadgeState,ownsBadge,removeBadgeOwnership,setBadgeEarnedAt,validateBadgeRecord } from "../../Badge-Addon_BP/scripts/badge-state-v4.js";
+import { addBadgeOwnership,appendBadgeManagementHistory,getBadgeDisplayOrder,getBadgeEarnedAt,getBadgeManagementHistory,getOwnedBadgeIds,loadBadgeState,ownsBadge,removeBadgeOwnership,setBadgeDisplayOrder,setBadgeEarnedAt,validateBadgeRecord } from "../../Badge-Addon_BP/scripts/badge-state-v4.js";
 
 class MockPlayer {
     constructor() {
@@ -432,6 +432,9 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/getBadgeManagementHistory\(target\)/);
     assert.doesNotMatch(main,/BADGE_EARNED_AT_PROPERTY/);
     assert.doesNotMatch(main,/BADGE_MANAGEMENT_HISTORY_PROPERTY/);
+    assert.match(main,/getBadgeDisplayOrder\(player\)/);
+    assert.match(main,/setBadgeDisplayOrder\(player,normalized\)/);
+    assert.doesNotMatch(main,/DISPLAY_PROPERTY/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
@@ -805,4 +808,43 @@ test("badge record validator rejects malformed earned timestamps and management 
     const invalidHistory = structuredClone(base);
     invalidHistory.legacyMetadata["badge:management_history_v1"] = JSON.stringify([{ type: "count_adjustment",kind: "idea",before: 1,delta: 1,after: 9,reason: "bad",admin: "admin",at: 1 }]);
     assert.equal(validateBadgeRecord(invalidHistory),false);
+});
+
+test("badge display order upgrades legacy order into the canonical badge record",async() => {
+    const player = new MockPlayer();
+    player.id = "badge-display-order-player";
+    const record = {
+        ownedIds: ["play-1","play-2"],
+        rankTagsAtMigration: [],
+        rankState: { normalOrder: [],lockedOrder: [],selectedNormal: null,selectedLocked: null,displayEnabled: true },
+        displayOrderLegacy: ["play-1"],
+        displayOrderLegacyRaw: JSON.stringify(["play-1"]),
+        legacyMetadata: {}
+    };
+    await writePlayerRecord(player,"badges",record);
+    assert.equal((await loadBadgeState(player)).status,"ok");
+    assert.deepEqual(getBadgeDisplayOrder(player),["play-1"]);
+    const migrated = await setBadgeDisplayOrder(player,["play-1"]);
+    assert.equal(migrated.status,"ok");
+    assert.deepEqual(readPlayerRecord(player,"badges").value.displayOrder,["play-1"]);
+    const changed = await setBadgeDisplayOrder(player,["play-2"]);
+    assert.equal(changed.status,"ok");
+    assert.deepEqual(getBadgeDisplayOrder(player),["play-2"]);
+    player.failKey = "badge:v4:rec:badges:slot:1:chunk:0";
+    const failed = await setBadgeDisplayOrder(player,["play-1"]);
+    assert.equal(failed.status,"error");
+    assert.deepEqual(getBadgeDisplayOrder(player),["play-2"]);
+});
+
+test("badge record validator rejects duplicate canonical display order IDs",() => {
+    const record = {
+        ownedIds: ["play-1"],
+        rankTagsAtMigration: [],
+        rankState: { normalOrder: [],lockedOrder: [],selectedNormal: null,selectedLocked: null,displayEnabled: true },
+        displayOrderLegacy: null,
+        displayOrderLegacyRaw: null,
+        displayOrder: ["play-1","play-1"],
+        legacyMetadata: {}
+    };
+    assert.equal(validateBadgeRecord(record),false);
 });
