@@ -17,6 +17,16 @@ function validateBadgeRecord(record) {
         && Array.isArray(record.rankTagsAtMigration)
         && record.rankTagsAtMigration.every(tag => typeof tag === "string" && tag.length > 0)
         && new Set(record.rankTagsAtMigration).size === record.rankTagsAtMigration.length
+        && isObject(record.rankState)
+        && Array.isArray(record.rankState.normalOrder)
+        && record.rankState.normalOrder.every(tag => typeof tag === "string" && tag.startsWith("rank_") && !tag.endsWith("_locked"))
+        && new Set(record.rankState.normalOrder).size === record.rankState.normalOrder.length
+        && Array.isArray(record.rankState.lockedOrder)
+        && record.rankState.lockedOrder.every(tag => typeof tag === "string" && tag.startsWith("rank_") && tag.endsWith("_locked"))
+        && new Set(record.rankState.lockedOrder).size === record.rankState.lockedOrder.length
+        && (record.rankState.selectedNormal === null || record.rankState.normalOrder.includes(record.rankState.selectedNormal))
+        && (record.rankState.selectedLocked === null || record.rankState.lockedOrder.includes(record.rankState.selectedLocked))
+        && typeof record.rankState.displayEnabled === "boolean"
         && isObject(record.legacyMetadata)
         && (record.displayOrderLegacy === null || (Array.isArray(record.displayOrderLegacy) && record.displayOrderLegacy.every(id => typeof id === "string" && id.length > 0)))
         && (record.displayOrderLegacyRaw === null || typeof record.displayOrderLegacyRaw === "string");
@@ -122,6 +132,40 @@ function updateBadgeOwnership(player,badgeId,shouldOwn) {
     promise.then(cleanup,cleanup);
     return promise;
 }
+function updateBadgeRecord(player,updater) {
+    if (!player || typeof player.id !== "string" || player.id.length === 0) {
+        return Promise.resolve({ status: "error",reason: "invalid_player" });
+    }
+    if (typeof updater !== "function") {
+        return Promise.resolve({ status: "error",reason: "invalid_badge_record_updater" });
+    }
+    return enqueueMutation(player,async() => {
+        const current = badgeStates.get(player.id);
+        if (!current) return { status: "error",reason: "badge_state_not_loaded" };
+        const nextRecord = cloneJson(current.record);
+        let updateResult;
+        try {
+            updateResult = updater(nextRecord);
+        } catch (error) {
+            return { status: "error",reason: "badge_record_update_failed",message: String(error?.message ?? error).slice(0,500) };
+        }
+        if (updateResult === false) return { status: "ok",changed: false };
+        if (!validateBadgeRecord(nextRecord)) return { status: "error",reason: "badge_record_validation_failed" };
+        if (JSON.stringify(nextRecord) === JSON.stringify(current.record)) return { status: "ok",changed: false };
+        const written = await writePlayerRecord(player,"badges",nextRecord,validateBadgeRecord);
+        if (written.status !== "ok") return { status: "error",reason: "badge_record_write_failed",detail: written };
+        badgeStates.set(player.id,{
+            record: nextRecord,
+            ownedIds: new Set(nextRecord.ownedIds)
+        });
+        return { status: "ok",changed: true,record: cloneJson(nextRecord) };
+    }).catch(error => ({
+        status: "error",
+        reason: "badge_record_update_failed",
+        message: String(error?.message ?? error).slice(0,500)
+    }));
+}
+
 function addBadgeOwnership(player,badgeId) {
     return updateBadgeOwnership(player,badgeId,true);
 }
@@ -151,5 +195,6 @@ export {
     ownsBadge,
     removeBadgeOwnership,
     unloadBadgeState,
+    updateBadgeRecord,
     validateBadgeRecord
 };
