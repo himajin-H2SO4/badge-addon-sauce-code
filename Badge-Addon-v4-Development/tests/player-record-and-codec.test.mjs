@@ -747,3 +747,13 @@ test("progress adapter rejects malformed legacy progress without overwriting it"
     assert.equal(loaded.status,"error");
     assert.equal(readPlayerRecord(player,"progress").value["badge:bread_collection"],"not-json");
 });
+
+test("progress fallback preserves malformed legacy counters",async() => {
+    const player = new MockPlayer();
+    player.id = "invalid-legacy-progress-player";
+    player.setDynamicProperty("badge:approved_bug_reports","invalid");
+    const result = await incrementProgressNumber(player,"badge:approved_bug_reports");
+    assert.equal(result.status,"error");
+    assert.equal(result.reason,"legacy_progress_number_invalid");
+    assert.equal(player.getDynamicProperty("badge:approved_bug_reports"),"invalid");
+});
