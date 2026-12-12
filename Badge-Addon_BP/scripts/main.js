@@ -204,6 +204,7 @@ function savePlayerSnapshot(snapshot) {
     const chunkIds = chunks.map((chunk,index) => `${PLAYER_SNAPSHOT_CHUNK_PREFIX}${snapshot.playerId}:${generation}:${index}`);
     const checksum = bytesToHex(sha256Bytes(toUtf8Bytes(serialized)));
     const writtenIds = [];
+    let metadataText;
 
     try {
         for (let index = 0; index < chunks.length; index++) {
@@ -222,17 +223,15 @@ function savePlayerSnapshot(snapshot) {
             capturedAt:snapshot.capturedAt,
             firstJoin:typeof snapshot.properties[FIRST_JOIN_PROPERTY] === "number" ? snapshot.properties[FIRST_JOIN_PROPERTY] : snapshot.capturedAt
         };
-        const metadataText = JSON.stringify(metadata);
+        metadataText = JSON.stringify(metadata);
         world.setDynamicProperty(metaId,metadataText);
         if (world.getDynamicProperty(metaId) !== metadataText) throw new Error("スナップショット管理情報の保存検証に失敗しました。");
-
-        if (previousMeta?.generation && Number.isInteger(previousMeta.chunkCount)) {
-            for (let index = 0; index < previousMeta.chunkCount; index++) {
-                world.setDynamicProperty(`${PLAYER_SNAPSHOT_CHUNK_PREFIX}${snapshot.playerId}:${previousMeta.generation}:${index}`,undefined);
-            }
-        }
-        return true;
     } catch (error) {
+        try {
+            if (world.getDynamicProperty(metaId) === metadataText) {
+                world.setDynamicProperty(metaId,typeof previousRaw === "string" ? previousRaw : undefined);
+            }
+        } catch {}
         for (const id of writtenIds) {
             try {
                 world.setDynamicProperty(id,undefined);
@@ -241,6 +240,17 @@ function savePlayerSnapshot(snapshot) {
         console.warn(`[Badge] player snapshot save failed for ${snapshot.playerName}: ${error}`);
         return false;
     }
+
+    if (previousMeta?.generation && Number.isInteger(previousMeta.chunkCount)) {
+        for (let index = 0; index < previousMeta.chunkCount; index++) {
+            try {
+                world.setDynamicProperty(`${PLAYER_SNAPSHOT_CHUNK_PREFIX}${snapshot.playerId}:${previousMeta.generation}:${index}`,undefined);
+            } catch (error) {
+                console.warn(`[Badge] old snapshot cleanup failed: ${error}`);
+            }
+        }
+    }
+    return true;
 }
 
 function readPlayerSnapshot(playerId) {
