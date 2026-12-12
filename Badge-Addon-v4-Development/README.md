@@ -135,3 +135,14 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Added Node.js mock tests for first write/read, two-slot revision changes, inactive-slot write failure preserving the old active record, concurrent writes, invalid IDs, and corrupt pointers. Tests are committed but no GitHub Actions run result has been returned yet; execution is not confirmed.
 - Fixed migration record validation to use numeric violation indexes correctly and retain the complete original tag list plus progress tags, so categorization does not discard raw tag information.
 - Changed per-player write queues to use the stable Player entity ID where available, avoiding dependence on JavaScript wrapper object identity.
+
+### Verified and resumable legacy migration coordinator
+
+- Added `scripts/legacy-migration-runner-v4.js`. It snapshots v3.0.0 player properties/tags, builds the normalized record, writes all seven logical groups, reads them back, validates the complete record, and compares each group before starting legacy-tag cleanup.
+- Migration marker stages are `writing`, `cleanup_pending`, and `complete`. The `writing` stage is saved before group writes so a retry can rebuild all groups after an interrupted/failed partial write. `cleanup_pending` is saved and read back only after all groups verify.
+- Only known `badge-` ownership tags represented in the verified internal `ownedIds` list are removed. Unknown `badge-` tags, rank tags, permissions, progress tags, integration tags, and every original tag are retained in the legacy record; unknown badge tags are not deleted.
+- Cleanup is retryable. If tag removal or the final completion marker fails, the marker remains `cleanup_pending`; a later join can verify records, repeat idempotent tag cleanup, and mark complete.
+- If the marker is missing but all seven v4 records already exist and validate, the runner treats this as a recoverable post-write/pre-marker state and completes cleanup. A partial record set without a usable marker is treated as unresolved and is not overwritten automatically.
+- The migration snapshot now excludes the `badge:v4:` namespace. This prevents the runner's own marker and partially written v4 records from being copied into the legacy archive on retries.
+- Legacy display order is parsed into a validated string array while its original JSON string is retained separately. Legacy property values are validated as supported primitives or finite Vector3-shaped objects; violation records require positive numeric indexes and valid JSON objects.
+- Added mock tests for full migration, preservation of unknown tags, known-tag cleanup only after verification, already-migrated behavior, and retry after a partial record write. Test files are committed; GitHub Actions execution is not yet confirmed.
