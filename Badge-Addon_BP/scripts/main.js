@@ -33,7 +33,9 @@ import { BADGES } from "./badges.js";
 const VERSION = "v2.1.0";
 
 
-const MIGRATION_PROPERTY = "badge:migration_v1";
+const MIGRATION_PROPERTY = "badge:migration_v2_internal";
+const MIGRATION_BACKUP_PROPERTY = "badge:migration_backup_v2";
+const OWNED_BADGES_PROPERTY = "badge:owned_badges_v2";
 const DISPLAY_PROPERTY = "badge:display_order_v1";
 const WAS_OPERATOR_PROPERTY = "badge:was_operator_v1";
 
@@ -111,7 +113,19 @@ const BADGE_TIERS = [
 ];
 
 const tagFor = id => `${BADGE_PREFIX}${id}`;
-const ownsBadge = (player, id) => player.hasTag(tagFor(id));
+
+function getOwnedBadgeIds(player) {
+    return [...new Set(getStringArrayProperty(player, OWNED_BADGES_PROPERTY).filter(id => BADGES.some(badge => badge.id === id)))];
+}
+
+function saveOwnedBadgeIds(player, ids) {
+    const validIds = [...new Set(ids.filter(id => BADGES.some(badge => badge.id === id)))];
+    const serialized = JSON.stringify(validIds);
+    player.setDynamicProperty(OWNED_BADGES_PROPERTY, serialized);
+    return player.getDynamicProperty(OWNED_BADGES_PROPERTY) === serialized;
+}
+
+const ownsBadge = (player, id) => getOwnedBadgeIds(player).includes(id);
 const getOwnedBadges = player => BADGES.filter(b => ownsBadge(player, b.id));
 
 const glyphFor = id =>
@@ -324,7 +338,7 @@ function unlinkDiscord(player, { notifyPlayer = true } = {}) {
     }
 
     if (hadBadge) {
-        player.removeTag(tagFor("discord"));
+        saveOwnedBadgeIds(player, getOwnedBadgeIds(player).filter(id => id !== "discord"));
     }
 
     player.setDynamicProperty(DISCORD_LINKED_PROPERTY, false);
@@ -587,7 +601,12 @@ function awardBadge(player, id, notify = true) {
     if (!BADGES.some(b => b.id === id)) return false;
     if (ownsBadge(player, id)) return false;
 
-    player.addTag(tagFor(id));
+    try {
+        if (!saveOwnedBadgeIds(player, [...getOwnedBadgeIds(player), id])) return false;
+    } catch (error) {
+        console.warn(`[Badge] ownership save failed for ${player.name}/${id}: ${error}`);
+        return false;
+    }
     setBadgeEarnedAt(player,id,Date.now());
 
     if (notify) {
@@ -631,19 +650,31 @@ function playBadgeSound(player, badgeId) {
 function migrateOldBadgeTags(player) {
     if (player.getDynamicProperty(MIGRATION_PROPERTY) === true) return;
 
-    const oldTags = player.getTags().filter(tag =>
-        tag.startsWith(OLD_BADGE_PREFIX) && tag !== ADMIN_TAG
-    );
+    const knownIds = new Set(BADGES.map(badge => badge.id));
+    const legacyTags = player.getTags().filter(tag => {
+        if (tag === ADMIN_TAG) return false;
+        if (!tag.startsWith(OLD_BADGE_PREFIX) && !tag.startsWith(BADGE_PREFIX)) return false;
+        const id = tag.startsWith(BADGE_PREFIX) ? tag.slice(BADGE_PREFIX.length) : tag.slice(OLD_BADGE_PREFIX.length);
+        return knownIds.has(id);
+    });
+    const legacyIds = legacyTags.map(tag => tag.startsWith(BADGE_PREFIX) ? tag.slice(BADGE_PREFIX.length) : tag.slice(OLD_BADGE_PREFIX.length));
+    const currentIds = getOwnedBadgeIds(player);
+    const mergedIds = [...new Set([...currentIds, ...legacyIds])];
+    const backup = JSON.stringify({version:2,playerId:player.id,createdAt:Date.now(),previousOwned:currentIds,legacyTags,legacyIds});
 
-    if (oldTags.length > 0) {
-        awardBadge(player, "beta", true);
+    try {
+        player.setDynamicProperty(MIGRATION_BACKUP_PROPERTY, backup);
+        if (player.getDynamicProperty(MIGRATION_BACKUP_PROPERTY) !== backup) throw new Error("移行前バックアップの検証に失敗しました。");
+        if (!saveOwnedBadgeIds(player, mergedIds)) throw new Error("所持バッジ保存の検証に失敗しました。");
+        const savedIds = getOwnedBadgeIds(player);
+        if (JSON.stringify(savedIds) !== JSON.stringify(mergedIds)) throw new Error("所持バッジの読み戻し検証に失敗しました。");
+        for (const tag of legacyTags) player.removeTag(tag);
+        player.setDynamicProperty(MIGRATION_PROPERTY, true);
+        if (player.getDynamicProperty(MIGRATION_PROPERTY) !== true) throw new Error("移行完了フラグの保存に失敗しました。");
+    } catch (error) {
+        console.warn(`[Badge] badge migration stopped for ${player.name}: ${error}`);
+        player.sendMessage("§cバッジデータの移行を完了できませんでした。旧データは可能な限り保持しています。管理者に連絡してください。");
     }
-
-    for (const tag of oldTags) {
-        player.removeTag(tag);
-    }
-
-    player.setDynamicProperty(MIGRATION_PROPERTY, true);
 }
 
 function syncOperatorBadge(player) {
@@ -656,7 +687,7 @@ function syncOperatorBadge(player) {
 
         if (isOperator) {
             if (ownsBadge(player, FORMER_OP_BADGE_ID)) {
-                player.removeTag(tagFor(FORMER_OP_BADGE_ID));
+                saveOwnedBadgeIds(player, getOwnedBadgeIds(player).filter(id => id !== FORMER_OP_BADGE_ID));
             }
 
             awardBadge(player, CURRENT_OP_BADGE_ID, true);
@@ -664,7 +695,7 @@ function syncOperatorBadge(player) {
 
         } else if (wasOperator) {
             if (ownsBadge(player, CURRENT_OP_BADGE_ID)) {
-                player.removeTag(tagFor(CURRENT_OP_BADGE_ID));
+                saveOwnedBadgeIds(player, getOwnedBadgeIds(player).filter(id => id !== CURRENT_OP_BADGE_ID));
             }
 
             awardBadge(player, FORMER_OP_BADGE_ID, true);
@@ -777,7 +808,7 @@ function saveMovementDistances() {
 
 function revokeConditionBadge(player,id,reason) {
     if (!ownsBadge(player,id)) return false;
-    player.removeTag(tagFor(id));
+    if (!saveOwnedBadgeIds(player, getOwnedBadgeIds(player).filter(badgeId => badgeId !== id))) return false;
     appendBadgeManagementHistory(player,{type:"badge_revoked",badgeId:id,reason,admin:"system",at:Date.now()});
     const currentOrder = getDisplayOrder(player).filter(badgeId => badgeId !== id);
     saveDisplayOrder(player,currentOrder);
