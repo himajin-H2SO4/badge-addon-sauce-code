@@ -30,6 +30,7 @@ import { BADGES, BADGE_RARITIES } from "./badges.js";
 import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
 import { addBadgeOwnership,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
 import { formatRankTag,getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "./rank-state-v4.js";
+import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "./profile-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
@@ -1143,6 +1144,15 @@ async function initializePlayer(player,isJoining = false) {
         }
         return false;
     }
+    const profileLoaded = await loadProfileState(player);
+    if (profileLoaded.status !== "ok") {
+        console.warn(`[Badge] profile state load failed for ${player.name}: ${profileLoaded.reason}`);
+        try {
+            player.sendMessage("§cプロフィール設定を読み込めませんでした。管理者に連絡してください。");
+        } catch {
+        }
+        return false;
+    }
     const loaded = await loadBadgeState(player);
     if (loaded.status !== "ok") {
         console.warn(`[Badge] badge state load failed for ${player.name}: ${loaded.reason}`);
@@ -1731,37 +1741,6 @@ function isProfileAdministrator(player) {
     return player.hasTag(ADMIN_TAG) || isServerAdmin(player);
 }
 
-function getProfileVisibility(player,key) {
-    const property = PROFILE_VISIBILITY_PROPERTIES[key];
-    if (!property) return false;
-    try {
-        const value = player.getDynamicProperty(property);
-        if (value === undefined) return true;
-        return typeof value === "boolean" ? value : false;
-    } catch {
-        return false;
-    }
-}
-
-function setProfileVisibility(player,key,value) {
-    const property = PROFILE_VISIBILITY_PROPERTIES[key];
-    if (!property) return false;
-    let previous;
-    try {
-        previous = player.getDynamicProperty(property);
-        const next = Boolean(value);
-        player.setDynamicProperty(property,next);
-        if (player.getDynamicProperty(property) !== next) throw new Error("profile_visibility_readback_mismatch");
-        return true;
-    } catch {
-        try {
-            player.setDynamicProperty(property,previous);
-        } catch {
-        }
-        return false;
-    }
-}
-
 async function showProfileMenu(player) {
     const form = new ActionFormData().title("プロフィール").body("プロフィール関連の機能を選択してください。").button("§0プロフィールを見る").button("§0プロフィールを設定").button("§0戻る");
     const result = await form.show(player);
@@ -1798,7 +1777,8 @@ async function showVisibilitySettings(player,settings,title,backFunction,message
     if (result.selection < 0 || result.selection >= settings.length) return showVisibilitySettings(player,settings,title,backFunction,message);
     const selected = settings[result.selection];
     const nextValue = !getProfileVisibility(player,selected.key);
-    if (!setProfileVisibility(player,selected.key,nextValue)) {
+    const saved = await setProfileVisibility(player,selected.key,nextValue);
+    if (saved.status !== "ok") {
         return showVisibilitySettings(player,settings,title,backFunction,"保存に失敗しました。設定は変更されていません。");
     }
     return showVisibilitySettings(player,settings,title,backFunction,"保存しました。");
@@ -2353,6 +2333,7 @@ world.afterEvents.playerLeave.subscribe(event => {
     conditionReadWarnings.delete(event.playerId);
     rankSyncWarnings.delete(event.playerId);
     unloadBadgeState(event.playerId);
+    unloadProfileState(event.playerId);
 });
 
 system.runInterval(() => {
