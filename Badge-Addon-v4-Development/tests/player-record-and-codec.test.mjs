@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { buildPlayerRecordV4,validateMigrationPayload,validatePlayerRecordV4 } from "../../Badge-Addon_BP/scripts/player-record-v4.js";
 import { captureLegacyState } from "../../Badge-Addon_BP/scripts/migration-v4.js";
 import { buildMigrationPayload } from "../../Badge-Addon_BP/scripts/migration-payload-v4.js";
+import { runLegacyMigrationV4 } from "../../Badge-Addon_BP/scripts/legacy-migration-runner-v4.js";
 import { encodeRecord,decodeRecord } from "../../Badge-Addon_BP/scripts/record-codec-v4.js";
 import { getUtf8ByteLength } from "../../Badge-Addon_BP/scripts/storage-v4.js";
 
@@ -191,6 +192,7 @@ class MockLegacyPlayer {
             ["custom:future_property",{ x: 1,y: 2,z: 3 }]
         ]);
         this.tags = ["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","badge_legacy","future_tag"];
+        this.failKey = null;
     }
 
     getDynamicPropertyIds() {
@@ -207,6 +209,26 @@ class MockLegacyPlayer {
 
     getDynamicPropertyTotalByteCount() {
         return 4096;
+    }
+
+    setDynamicProperty(id,value) {
+        if (this.failKey === id) {
+            this.failKey = null;
+            throw new Error("injected_write_failure");
+        }
+        if (value === undefined) this.properties.delete(id);
+        else this.properties.set(id,value);
+    }
+
+    hasTag(tag) {
+        return this.tags.includes(tag);
+    }
+
+    removeTag(tag) {
+        const index = this.tags.indexOf(tag);
+        if (index < 0) return false;
+        this.tags.splice(index,1);
+        return true;
     }
 }
 
@@ -226,4 +248,37 @@ test("legacy snapshot migrates through payload into a validated player record",(
     assert.equal(record.records.violations.records["1"] !== undefined,true);
     assert.deepEqual(record.records.legacy.unclassifiedProperties["custom:future_property"],{ x: 1,y: 2,z: 3 });
     assert.deepEqual(player.tags,["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","badge_legacy","future_tag"]);
+});
+
+test("legacy migration commits verified records before removing known badge tags",async() => {
+    const player = new MockLegacyPlayer();
+    const result = await runLegacyMigrationV4(player,["alpha"]);
+    assert.equal(result.status,"ok");
+    assert.equal(result.stage,"complete");
+    assert.equal(player.hasTag("badge-alpha"),false);
+    assert.equal(player.hasTag("badge-unknown"),true);
+    assert.equal(player.hasTag("badge_admin"),true);
+    assert.equal(player.hasTag("rank_gold"),true);
+    const badges = readPlayerRecord(player,"badges");
+    assert.deepEqual(badges.value.ownedIds,["alpha"]);
+    const legacy = readPlayerRecord(player,"legacy");
+    assert.equal(legacy.value.unclassifiedProperties["badge:v4:migration_state"],undefined);
+    assert.equal(JSON.parse(player.getDynamicProperty("badge:v4:migration_state")).stage,"complete");
+    assert.equal((await runLegacyMigrationV4(player,["alpha"])).reason,"already_migrated");
+});
+
+test("legacy migration resumes after a partial record write without losing source tags",async() => {
+    const player = new MockLegacyPlayer();
+    player.failKey = "badge:v4:rec:progress:slot:0:chunk:0";
+    const first = await runLegacyMigrationV4(player,["alpha"]);
+    assert.equal(first.status,"error");
+    assert.equal(player.hasTag("badge-alpha"),true);
+    assert.equal(JSON.parse(player.getDynamicProperty("badge:v4:migration_state")).stage,"writing");
+    const retry = await runLegacyMigrationV4(player,["alpha"]);
+    assert.equal(retry.status,"ok");
+    assert.equal(player.hasTag("badge-alpha"),false);
+    assert.equal(player.hasTag("badge-unknown"),true);
+    const legacy = readPlayerRecord(player,"legacy");
+    assert.equal(legacy.value.unclassifiedProperties["badge:v4:migration_state"],undefined);
+    assert.equal(legacy.value.unclassifiedProperties["badge:v4:rec:stats:active"],undefined);
 });
