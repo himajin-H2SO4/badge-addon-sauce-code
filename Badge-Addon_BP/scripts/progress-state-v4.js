@@ -191,7 +191,8 @@ function updateLegacyProgressArray(player,property,mutator) {
 function updateLegacyProgressNumber(player,property,delta) {
     const legacy = readLegacyProgressValue(player,property);
     if (legacy.status !== "ok") return { status: "error",reason: legacy.reason,message: legacy.message };
-    const before = typeof legacy.value === "number" && Number.isFinite(legacy.value) && legacy.value >= 0 ? legacy.value : 0;
+    if (legacy.value !== undefined && (typeof legacy.value !== "number" || !Number.isFinite(legacy.value) || legacy.value < 0)) return { status: "error",reason: "legacy_progress_number_invalid" };
+    const before = legacy.value ?? 0;
     const after = before + delta;
     if (!Number.isSafeInteger(after) || after < 0) return { status: "error",reason: "legacy_progress_number_out_of_range",before,delta };
     try {
