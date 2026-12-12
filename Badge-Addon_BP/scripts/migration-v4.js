@@ -66,8 +66,9 @@ function parseJsonProperty(id,raw) {
             if (!isPlainObject(item) || typeof item.type !== "string" || typeof item.admin !== "string" || typeof item.reason !== "string" || !isFiniteNumber(item.at)) {
                 return { status: "error",reason: "invalid_structure",property: id };
             }
+            if (item.at < 0) return { status: "error",reason: "invalid_structure",property: id };
             if (item.type === "count_adjustment") {
-                if ((item.kind !== "idea" && item.kind !== "report") || !isFiniteNumber(item.before) || !isFiniteNumber(item.delta) || !isFiniteNumber(item.after) || item.before < 0 || item.after < 0) {
+                if ((item.kind !== "idea" && item.kind !== "report") || !Number.isInteger(item.before) || !Number.isInteger(item.delta) || !Number.isInteger(item.after) || item.delta === 0 || item.before < 0 || item.after < 0 || item.before + item.delta !== item.after) {
                     return { status: "error",reason: "invalid_structure",property: id };
                 }
             } else if (item.type === "badge_revoked") {
@@ -81,7 +82,7 @@ function parseJsonProperty(id,raw) {
     }
     if (id.startsWith("server:violation_record_")) {
         const index = Number(id.slice("server:violation_record_".length));
-        if (!isPlainObject(value) || !Number.isInteger(index) || index < 1 || value.id !== index || !isFiniteNumber(value.timestamp) || value.timestamp < 0 || typeof value.action !== "string" || !isFiniteNumber(value.delta) || typeof value.description !== "string" || value.description.length > 200 || typeof value.admin !== "string" || value.admin.length > 40 || !isFiniteNumber(value.relatedId)) {
+        if (!isPlainObject(value) || !Number.isInteger(index) || index < 1 || value.id !== index || !isFiniteNumber(value.timestamp) || value.timestamp < 0 || typeof value.action !== "string" || !Number.isInteger(value.delta) || typeof value.description !== "string" || value.description.length > 200 || typeof value.admin !== "string" || value.admin.length > 40 || !Number.isInteger(value.relatedId)) {
             return { status: "error",reason: "invalid_structure",property: id };
         }
     }
@@ -162,6 +163,23 @@ function captureLegacyState(player,knownBadgeIds = []) {
             properties[id] = value;
         } catch (error) {
             errors.push({ reason: "property_read_failed",property: id,message: errorText(error) });
+        }
+    }
+    const recordCount = properties["server:violation_record_count"];
+    const recordIndexes = Object.keys(properties)
+        .filter(id => /^server:violation_record_\d+$/.test(id))
+        .map(id => Number(id.slice("server:violation_record_".length)))
+        .sort((a,b) => a-b);
+    if (recordIndexes.length > 0 || recordCount !== undefined) {
+        if (!Number.isInteger(recordCount) || recordCount < 0) {
+            errors.push({ reason: "invalid_violation_record_count",property: "server:violation_record_count" });
+        } else {
+            const expected = [];
+            for (let index = 1; index <= recordCount; index++) expected.push(index);
+            const missing = expected.filter(index => !recordIndexes.includes(index));
+            const orphaned = recordIndexes.filter(index => index > recordCount);
+            if (missing.length > 0) errors.push({ reason: "missing_violation_records",indexes: missing });
+            if (orphaned.length > 0) errors.push({ reason: "orphaned_violation_records",indexes: orphaned });
         }
     }
     const known = new Set(knownBadgeIds);
