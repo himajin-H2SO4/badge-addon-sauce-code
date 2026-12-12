@@ -14,7 +14,7 @@ function makePayload() {
         playerId: "fixture-player",
         legacyProperties: {
             "badge:playtime_seconds": 120,
-            "badge:display_order_v1": ["alpha","beta"],
+            "badge:display_order_v1": "[\"alpha\",\"beta\"]",
             "badge:public_profile": false,
             "badge:discord_username_v1": "example_user",
             "server:violation_points": 4,
@@ -43,6 +43,7 @@ test("player record groups known legacy values and retains unknown values",() =>
     assert.equal(record.records.stats["badge:playtime_seconds"],120);
     assert.deepEqual(record.records.badges.ownedIds,["alpha"]);
     assert.deepEqual(record.records.badges.displayOrderLegacy,["alpha","beta"]);
+    assert.equal(record.records.badges.displayOrderLegacyRaw,"[\"alpha\",\"beta\"]");
     assert.equal(record.records.profile["badge:public_profile"],false);
     assert.equal(record.records.integrations["badge:discord_username_v1"],"example_user");
     assert.deepEqual(record.records.integrations.legacyTags,["luminote_installed"]);
