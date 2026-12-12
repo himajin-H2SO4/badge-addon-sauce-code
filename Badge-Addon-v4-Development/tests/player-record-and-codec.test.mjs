@@ -403,6 +403,12 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/readNonnegativeNumberProperty/);
     assert.doesNotMatch(main,/条件を満たさなくなったため/);
     assert.match(main,/awardBadge\(player,tier\.id,true\)/);
+    assert.match(main,/async function showDisplaySettingsMenu\(player\)/);
+    assert.match(main,/async function showRankSelection\(player\)/);
+    assert.match(main,/syncRankState\(player\)/);
+    const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
+    const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
+    assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
 });
 
 test("migration queue serializes players and yields between migrations",async() => {
