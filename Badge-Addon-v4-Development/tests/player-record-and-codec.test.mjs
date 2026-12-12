@@ -478,6 +478,11 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.doesNotMatch(main,/VIOLATION_POINTS_PROPERTY/);
     assert.doesNotMatch(main,/VIOLATION_RECORD_PREFIX/);
     assert.doesNotMatch(main,/badge:display_order_v1|badge:earned_at_v1|badge:management_history_v1|badge:was_operator_v1|badge:login_streak|badge:last_login_date|badge:total_login_days|server:violation_/);
+    assert.match(main,/function updatePlaytime\(player\) \{\s*const current = readNonnegativeNumberProperty/);
+    assert.match(main,/function updateBlockCategoryCount\(player,typeId,kind\) \{[\s\S]*?invalid_json/);
+    assert.match(main,/if \(current\.status === "error"\) \{\s*warnStatisticFailure\(player,DISTANCE_PROPERTY/);
+    assert.match(main,/if \(current\.status === "error"\) \{\s*warnStatisticFailure\(player,PLACE_PROPERTY/);
+    assert.match(main,/if \(current\.status === "error"\) \{\s*warnStatisticFailure\(player,BROKEN_PROPERTY/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
