@@ -364,20 +364,72 @@ function getBlockCategory(typeId) {
     return "other";
 }
 
+const statisticWarnings = new Set();
+
+function warnStatisticFailure(player,key,reason) {
+    const warningKey = player.id + ":" + key;
+    if (statisticWarnings.has(warningKey)) return;
+    statisticWarnings.add(warningKey);
+    console.warn(`[Badge] statistic update skipped for ${player.name} (${key}): ${reason}`);
+}
+
+function clearStatisticWarning(player,key) {
+    statisticWarnings.delete(player.id + ":" + key);
+}
+
 function updateBlockCategoryCount(player,typeId,kind) {
-    const raw = player.getDynamicProperty(BLOCK_CATEGORY_PROPERTY);
+    let raw;
+    try {
+        raw = player.getDynamicProperty(BLOCK_CATEGORY_PROPERTY);
+    } catch (error) {
+        warnStatisticFailure(player,BLOCK_CATEGORY_PROPERTY,String(error?.message ?? error));
+        return false;
+    }
     let data = {};
-    if (typeof raw === "string") {
+    if (raw !== undefined) {
+        if (typeof raw !== "string") {
+            warnStatisticFailure(player,BLOCK_CATEGORY_PROPERTY,"invalid_property_type");
+            return false;
+        }
         try {
-            const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
-        } catch {}
+            data = JSON.parse(raw);
+        } catch {
+            warnStatisticFailure(player,BLOCK_CATEGORY_PROPERTY,"invalid_json");
+            return false;
+        }
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            warnStatisticFailure(player,BLOCK_CATEGORY_PROPERTY,"invalid_object");
+            return false;
+        }
+        for (const [storedKind,categories] of Object.entries(data)) {
+            if ((storedKind !== "placed" && storedKind !== "broken") || !categories || typeof categories !== "object" || Array.isArray(categories)) {
+                warnStatisticFailure(player,BLOCK_CATEGORY_PROPERTY,"invalid_category_group");
+                return false;
+            }
+            for (const [storedCategory,count] of Object.entries(categories)) {
+                if (!["wood","ore","plant","ground","stone","decor","other"].includes(storedCategory) || typeof count !== "number" || !Number.isFinite(count) || count < 0) {
+                    warnStatisticFailure(player,BLOCK_CATEGORY_PROPERTY,"invalid_category_count");
+                    return false;
+                }
+            }
+        }
+    }
+    if (kind !== "placed" && kind !== "broken") {
+        warnStatisticFailure(player,BLOCK_CATEGORY_PROPERTY,"invalid_statistic_kind");
+        return false;
     }
     const category = getBlockCategory(typeId);
-    if (!data[kind] || typeof data[kind] !== "object") data[kind] = {};
-    const current = Number(data[kind][category]) || 0;
+    if (!data[kind]) data[kind] = {};
+    const current = data[kind][category] ?? 0;
     data[kind][category] = current + 1;
-    player.setDynamicProperty(BLOCK_CATEGORY_PROPERTY,JSON.stringify(data));
+    try {
+        player.setDynamicProperty(BLOCK_CATEGORY_PROPERTY,JSON.stringify(data));
+        clearStatisticWarning(player,BLOCK_CATEGORY_PROPERTY);
+        return true;
+    } catch (error) {
+        warnStatisticFailure(player,BLOCK_CATEGORY_PROPERTY,String(error?.message ?? error));
+        return false;
+    }
 }
 
 function getJSTDate() {
@@ -583,10 +635,19 @@ async function syncOperatorBadge(player) {
 }
 
 function updatePlaytime(player) {
-    const seconds =
-        getNumberProperty(player, PLAYTIME_PROPERTY) + 1;
-
-    player.setDynamicProperty(PLAYTIME_PROPERTY, seconds);
+    const current = readNonnegativeNumberProperty(player,PLAYTIME_PROPERTY);
+    if (current.status === "error") {
+        warnStatisticFailure(player,PLAYTIME_PROPERTY,current.reason);
+        return;
+    }
+    const seconds = current.value + 1;
+    try {
+        player.setDynamicProperty(PLAYTIME_PROPERTY,seconds);
+        clearStatisticWarning(player,PLAYTIME_PROPERTY);
+    } catch (error) {
+        warnStatisticFailure(player,PLAYTIME_PROPERTY,String(error?.message ?? error));
+        return;
+    }
 
     if (seconds >= 5 * 60 * 60) awardBadge(player, "play-1");
     if (seconds >= 10 * 60 * 60) awardBadge(player, "play-2");
@@ -693,9 +754,20 @@ function saveMovementDistances() {
     for (const player of world.getAllPlayers()) {
         const pending = pendingDistances.get(player.id) ?? 0;
         if (pending > 0) {
-            const total = getNumberProperty(player, DISTANCE_PROPERTY) + pending;
-            player.setDynamicProperty(DISTANCE_PROPERTY, total);
-            pendingDistances.set(player.id, 0);
+            const current = readNonnegativeNumberProperty(player,DISTANCE_PROPERTY);
+            if (current.status === "error") {
+                warnStatisticFailure(player,DISTANCE_PROPERTY,current.reason);
+                continue;
+            }
+            const total = current.value + pending;
+            try {
+                player.setDynamicProperty(DISTANCE_PROPERTY,total);
+                pendingDistances.set(player.id,0);
+                clearStatisticWarning(player,DISTANCE_PROPERTY);
+            } catch (error) {
+                warnStatisticFailure(player,DISTANCE_PROPERTY,String(error?.message ?? error));
+                continue;
+            }
             if (total >= 1000) awardBadge(player, "move-1");
             if (total >= 10000) awardBadge(player, "move-2");
             if (total >= 100000) awardBadge(player, "move-4");
@@ -780,10 +852,19 @@ function checkMovementAndPlacementBadges(player) {
     }
 }
 function updatePlacedBlocks(player,typeId) {
-    const total =
-        getNumberProperty(player, PLACE_PROPERTY) + 1;
-
-    player.setDynamicProperty(PLACE_PROPERTY, total);
+    const current = readNonnegativeNumberProperty(player,PLACE_PROPERTY);
+    if (current.status === "error") {
+        warnStatisticFailure(player,PLACE_PROPERTY,current.reason);
+        return;
+    }
+    const total = current.value + 1;
+    try {
+        player.setDynamicProperty(PLACE_PROPERTY,total);
+        clearStatisticWarning(player,PLACE_PROPERTY);
+    } catch (error) {
+        warnStatisticFailure(player,PLACE_PROPERTY,String(error?.message ?? error));
+        return;
+    }
     updateBlockCategoryCount(player,typeId,"placed");
 
     if (total >= 1) awardBadge(player, "place-1");
@@ -795,8 +876,19 @@ function updatePlacedBlocks(player,typeId) {
 }
 
 function updateBrokenBlocks(player,typeId) {
-    const total = getNumberProperty(player,BROKEN_PROPERTY)+1;
-    player.setDynamicProperty(BROKEN_PROPERTY,total);
+    const current = readNonnegativeNumberProperty(player,BROKEN_PROPERTY);
+    if (current.status === "error") {
+        warnStatisticFailure(player,BROKEN_PROPERTY,current.reason);
+        return;
+    }
+    const total = current.value + 1;
+    try {
+        player.setDynamicProperty(BROKEN_PROPERTY,total);
+        clearStatisticWarning(player,BROKEN_PROPERTY);
+    } catch (error) {
+        warnStatisticFailure(player,BROKEN_PROPERTY,String(error?.message ?? error));
+        return;
+    }
     updateBlockCategoryCount(player,typeId,"broken");
 }
 
@@ -2239,6 +2331,7 @@ world.afterEvents.playerSpawn.subscribe(event => {
 world.afterEvents.playerLeave.subscribe(event => {
     previousLocations.delete(event.playerId);
     conditionReadWarnings.delete(event.playerId);
+    for (const key of [PLAYTIME_PROPERTY,DISTANCE_PROPERTY,PLACE_PROPERTY,BROKEN_PROPERTY,BLOCK_CATEGORY_PROPERTY]) statisticWarnings.delete(event.playerId + ":" + key);
     rankSyncWarnings.delete(event.playerId);
     unloadBadgeState(event.playerId);
     unloadProfileState(event.playerId);
