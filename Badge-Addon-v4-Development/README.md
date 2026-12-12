@@ -186,3 +186,12 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Added `プロフィール設定 > 表示設定 > ランク表示` with ON/OFF and a shared normal/locked selection screen. The selected indicator is based on persisted selection. Rank visibility applies to both name tags and profiles. The badge display settings now live in the same display-settings route; the duplicate path in the badge menu was removed.
 - Profile privacy controls are grouped as profile/stats settings and other ranking/badge privacy settings; all four existing privacy flags remain.
 - Added tests for rank migration defaults, tag reconciliation, locked priority/fallback, live permission checks, read-error preservation, display toggle, and settings navigation. Execution remains unconfirmed; no Bedrock/Realm runtime test has been performed.
+
+### Profile visibility and badge display save verification
+
+- Profile visibility flags now distinguish missing (default public) from malformed/read-failed (fail closed as private). Changes are written immediately, read back, and rolled back best-effort on failure.
+- The visibility screens show save success/failure in the screen itself rather than sending a chat message. Failed writes do not update the displayed setting.
+- Badge display order saves now normalize, write, read back, and restore the previous value best-effort on failure. The badge display screen and reorder screen show save status and only refresh the name tag after a successful save.
+- Reading a display order no longer silently writes normalized data. It returns a safe normalized view; explicit initialization/settings save performs persistence.
+- BP/RP manifests and the script version label now identify this branch as `v4.0.0-dev` with manifest version arrays `[4,0,0]`; pack UUIDs and Script API dependencies remain unchanged.
+- Source-level changes are committed and verified from GitHub. Bedrock/Realm execution remains untested.
