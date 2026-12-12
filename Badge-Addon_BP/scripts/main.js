@@ -801,7 +801,16 @@ async function revokeConditionBadge(player,id,reason) {
 function checkMovementAndPlacementBadges(player) {
     const distanceResult = readNonnegativeNumberProperty(player,DISTANCE_PROPERTY);
     const placedResult = readNonnegativeNumberProperty(player,PLACE_PROPERTY);
-    if (distanceResult.status !== "ok" || placedResult.status !== "ok") {
+    const movementTiers = [{id:"move-1",threshold:1000},{id:"move-2",threshold:10000},{id:"move-4",threshold:100000},{id:"move-3",threshold:1000000}];
+    const placementTiers = [{id:"place-1",threshold:1},{id:"place-2",threshold:100},{id:"place-3",threshold:1000},{id:"place-4",threshold:10000},{id:"place-5",threshold:100000},{id:"place-6",threshold:1000000}];
+    const hasMovementBadge = movementTiers.some(tier => ownsBadge(player,tier.id));
+    const hasPlacementBadge = placementTiers.some(tier => ownsBadge(player,tier.id));
+    if (
+        distanceResult.status === "error"
+        || placedResult.status === "error"
+        || (distanceResult.status === "missing" && hasMovementBadge)
+        || (placedResult.status === "missing" && hasPlacementBadge)
+    ) {
         if (!conditionReadWarnings.has(player.id)) {
             console.warn(`[Badge] condition evaluation skipped for ${player.name}: movement or placement statistic unavailable`);
             conditionReadWarnings.add(player.id);
@@ -811,8 +820,6 @@ function checkMovementAndPlacementBadges(player) {
     conditionReadWarnings.delete(player.id);
     const distance = distanceResult.value;
     const placed = placedResult.value;
-    const movementTiers = [{id:"move-1",threshold:1000},{id:"move-2",threshold:10000},{id:"move-4",threshold:100000},{id:"move-3",threshold:1000000}];
-    const placementTiers = [{id:"place-1",threshold:1},{id:"place-2",threshold:100},{id:"place-3",threshold:1000},{id:"place-4",threshold:10000},{id:"place-5",threshold:100000},{id:"place-6",threshold:1000000}];
     for (const tier of movementTiers) {
         if (distance >= tier.threshold) awardBadge(player,tier.id,true);
         else revokeConditionBadge(player,tier.id,"移動距離が獲得条件を下回った");
