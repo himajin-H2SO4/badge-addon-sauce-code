@@ -375,3 +375,13 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - 15位以内の表示は順位値で判定し、15位に同点のプレイヤーが複数いる場合は全員を表示する。
 - スコア0も有効な順位対象として扱う。負数・非有限値など不正なスコアが見つかった場合はランキングを表示せず、データを勝手に補正しない。
 - 回帰テストで同順位、15位の同点、0点、負数の拒否を確認する。
+
+
+### ランクタグ同期の検知方式確認
+
+- 現行のランク同期は100 tick（通常約5秒）ごとに実行。毎tickの全プレイヤー走査ではない。
+- `@minecraft/server` 2.11.0のMicrosoft公式 `WorldAfterEvents` 一覧と `Entity` APIを確認した範囲では、タグ追加/削除専用イベントは見当たらない。`addTag`/`removeTag` はEntityのメソッドとして提供されるが、タグ変更イベントは公開されていない。
+- そのため、外部コマンド等でタグが追加/削除された場合も検出するには定期同期を維持する必要がある。同期処理は内部状態に差分がある場合だけレコードを書き込み、変化がなければ保存しない。
+- 同期頻度は100 tickを維持し、毎tick化は行わない。イベント追加など公式APIに変化があれば再評価する。
+- 参照: https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server/worldafterevents?view=minecraft-bedrock-stable
+- 参照: https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server/entity?view=minecraft-bedrock-stable
