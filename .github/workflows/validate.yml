@@ -32,11 +32,11 @@ jobs:
       - name: Package mcaddon
         run: |
           mkdir -p dist
-          zip -r dist/Badge-Addon-v4.0.0-beta.3.mcaddon Badge-Addon_BP Badge-Addon_RP
-      - name: Upload beta package
+          zip -r dist/Badge-Addon-v4.0.0.mcaddon Badge-Addon_BP Badge-Addon_RP
+      - name: Upload v4.0.0 package
         uses: actions/upload-artifact@v4
         with:
-          name: Badge-Addon-v4.0.0-beta.3
-          path: dist/Badge-Addon-v4.0.0-beta.3.mcaddon
+          name: Badge-Addon-v4.0.0
+          path: dist/Badge-Addon-v4.0.0.mcaddon
           if-no-files-found: error
           retention-days: 14
