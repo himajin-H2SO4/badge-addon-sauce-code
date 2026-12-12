@@ -150,6 +150,7 @@ function updateBadgeRecord(player,updater) {
             return { status: "error",reason: "badge_record_update_failed",message: String(error?.message ?? error).slice(0,500) };
         }
         if (updateResult === false) return { status: "ok",changed: false };
+        if (isObject(updateResult) && updateResult.status === "error") return updateResult;
         if (!validateBadgeRecord(nextRecord)) return { status: "error",reason: "badge_record_validation_failed" };
         if (JSON.stringify(nextRecord) === JSON.stringify(current.record)) return { status: "ok",changed: false };
         const written = await writePlayerRecord(player,"badges",nextRecord,validateBadgeRecord);
