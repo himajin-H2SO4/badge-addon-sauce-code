@@ -29,7 +29,7 @@ import {
 import { BADGES, BADGE_RARITIES } from "./badges.js";
 import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
 import { addBadgeOwnership,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
-import { formatRankTag,getDisplayedRank,getRankState,selectRank,setRankDisplayEnabled,syncRankState } from "./rank-state-v4.js";
+import { formatRankTag,getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "./rank-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
@@ -1757,7 +1757,7 @@ async function showRankSettings(player,message = "") {
     const state = getRankState(player);
     if (!state) return showDisplaySettingsMenu(player);
     const displayed = getDisplayedRank(player);
-    const selected = state.selectedLocked ?? state.selectedNormal;
+    const selected = getSelectedRank(player);
     const currentRankText = state.displayEnabled
         ? (displayed ? formatRankTag(displayed) : "なし")
         : (selected ? "非表示（選択中: " + formatRankTag(selected) + "）" : "非表示");
