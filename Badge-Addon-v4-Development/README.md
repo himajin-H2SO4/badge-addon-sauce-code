@@ -263,3 +263,12 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Main initialization loads progress state before enabling the badge/menu state; player leave releases the cache. A failed progress load keeps the player behind the initialization gate.
 - GitHub Actions run #109 for commit `1a15f2521daf06ded13c9bf0128f0939c1a4102e` succeeded: all BP script syntax checks passed; Node regression tests reported 39 passed, 0 failed.
 - This remains Node.js mock/static verification. Bedrock/Realms behavior, actual event ordering, and storage performance under multiplayer load remain untested.
+
+### Badge metadata runtime adapter
+
+- Badge acquisition timestamps and management history now use the internal `badges.legacyMetadata` fields in the versioned badge record instead of their legacy Dynamic Properties.
+- Added strict validation for the earned-at JSON object and the management-history array, including supported entry types, nonnegative timestamps, count-adjustment arithmetic, and the existing 100-entry retention limit.
+- Badge acquisition and condition revocation await metadata persistence. Count-adjustment history is appended after the progress count save; a history write failure is logged without falsely reverting the already-committed count.
+- Badge encyclopedia detail and admin history screens now read the cached badge record. Unrelated legacy metadata remains preserved.
+- GitHub Actions run #113 for commit `0fe5e3fa2e69166863fc1109cb7ca7995b3e5ada` succeeded: all BP script syntax checks passed; Node regression tests reported 41 passed, 0 failed.
+- Bedrock/Realms runtime behavior remains untested.
