@@ -1796,7 +1796,11 @@ async function showRankSelection(player) {
     }
     const state = getRankState(player);
     if (!state) return showRankSettings(player);
-    const canSelectLocked = player.hasTag(ADMIN_TAG);
+    let canSelectLocked = false;
+    try {
+        canSelectLocked = player.hasTag(ADMIN_TAG);
+    } catch {
+    }
     const entries = [];
     const body = ["通常ランク"];
     for (const tag of state.normalOrder) {
