@@ -850,6 +850,9 @@ test("badge record validator rejects duplicate canonical display order IDs",() =
         legacyMetadata: {}
     };
     assert.equal(validateBadgeRecord(record),false);
+    const tooMany = { ...record,displayOrder: Array.from({ length: 11 },(_,index) => `badge-${index}`) };
+    tooMany.legacyMetadata = {};
+    assert.equal(validateBadgeRecord(tooMany),false);
 });
 
 test("operator history state uses the internal badge record",async() => {
