@@ -224,3 +224,12 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - This confirms the configured Node.js regression suite and source checks passed for that commit. It does not establish Bedrock Script API runtime behavior, world persistence, Realm behavior, or multiplayer performance; those remain untested.
 - An unused draft `storage-schema-v4.js` was removed because its proposed record shape did not match the active migration/player-record format and it was not imported by runtime code. `player-record-v4.js` remains the current migration record validator.
 - The migration record store currently snapshots all legacy domains, while the runtime canonical switch is limited to badge ownership and rank selection. Stats, progress, profile visibility, Discord/Luminote integration, and violation operations still use their legacy Dynamic Properties/tags; adapters for those domains remain future implementation work.
+
+### Profile visibility runtime adapter
+
+- Added `profile-state-v4.js` to load the migrated profile visibility record into a per-player cache and route visibility changes through the versioned record store.
+- Missing visibility flags retain the existing default-public behavior. Wrong-typed stored flags reject profile-state loading rather than silently replacing the source data.
+- Visibility updates are serialized per player, written to the `profile` record, read back, and reflected in cache only after successful verification. Failed writes leave the previous cached setting in effect.
+- Main initialization now loads profile state after migration and before badge-state activation; a failed profile load keeps the player behind the initialization gate. Player leave releases the profile cache.
+- GitHub Actions run #82 for commit `93287307df218b9d979ce6269021a1b7ca8d6728` completed successfully: all BP script syntax checks passed and the Node regression suite reported 27 passed, 0 failed.
+- This is source/Node regression verification only. No Bedrock or Realm runtime test has been performed.
