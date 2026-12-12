@@ -116,7 +116,16 @@ function buildPlayerRecordV4(payload) {
         progress: {},
         profile: {},
         integrations: {
-            legacyTags: [...new Set(payload.integrationTags)]
+            legacyTags: [...new Set(payload.integrationTags)],
+            luminote: {
+                musicOff: payload.integrationTags.includes("luminote_music_off"),
+                volume: (() => {
+                    const tag = payload.integrationTags.find(value => value.startsWith("luminote_volume_"));
+                    if (!tag) return 50;
+                    const raw = Number(tag.slice("luminote_volume_".length));
+                    return Number.isFinite(raw) ? Math.max(0,Math.min(100,Math.round(raw / 10) * 10)) : 50;
+                })()
+            }
         },
         violations: {
             recordPageCount: null,
