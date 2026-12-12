@@ -1,3 +1,5 @@
+import { validateProperty } from "./migration-v4.js";
+
 const PROPERTY_GROUPS = Object.freeze({
     stats: new Set([
         "badge:playtime_seconds",
@@ -172,6 +174,14 @@ function buildPlayerRecordV4(payload) {
     };
 }
 
+function validatePropertyMap(properties) {
+    if (!isObject(properties)) return false;
+    for (const [id,value] of Object.entries(properties)) {
+        if (validateProperty(id,value).status !== "ok") return false;
+    }
+    return true;
+}
+
 function validatePlayerRecordV4(record) {
     if (!isObject(record) || record.status !== "ok") return false;
     if (record.format !== "badge-v4-player-record-v1") return false;
@@ -179,11 +189,11 @@ function validatePlayerRecordV4(record) {
     if (!isObject(record.records)) return false;
     const groups = ["stats","badges","progress","profile","integrations","violations","legacy"];
     if (groups.some(group => !isObject(record.records[group]))) return false;
-    const badges = record.records.badges;
-    if (!validatePropertyMap(record.records.stats) || !validatePropertyMap(record.records.progress) || !validatePropertyMap(record.records.profile)) return false;
-    if (!validatePropertyMap(badges.legacyMetadata)) return false;
+    const { stats,badges,progress,profile,integrations,violations,legacy } = record.records;
+    if (!validatePropertyMap(stats) || !validatePropertyMap(progress) || !validatePropertyMap(profile) || !validatePropertyMap(integrations)) return false;
     if (!validateStringArray(badges.ownedIds) || new Set(badges.ownedIds).size !== badges.ownedIds.length) return false;
     if (!validateStringArray(badges.rankTagsAtMigration) || new Set(badges.rankTagsAtMigration).size !== badges.rankTagsAtMigration.length) return false;
+    if (badges.rankTagsAtMigration.some(tag => !tag.startsWith("rank_"))) return false;
     const rankState = badges.rankState;
     if (!isObject(rankState)) return false;
     if (!validateStringArray(rankState.normalOrder) || new Set(rankState.normalOrder).size !== rankState.normalOrder.length) return false;
@@ -193,39 +203,37 @@ function validatePlayerRecordV4(record) {
     if (rankState.selectedNormal !== null && !rankState.normalOrder.includes(rankState.selectedNormal)) return false;
     if (rankState.selectedLocked !== null && !rankState.lockedOrder.includes(rankState.selectedLocked)) return false;
     if (typeof rankState.displayEnabled !== "boolean") return false;
+    if (!isObject(badges.legacyMetadata) || !validatePropertyMap(badges.legacyMetadata)) return false;
     if (badges.displayOrderLegacy !== null && !validateStringArray(badges.displayOrderLegacy)) return false;
     if (badges.displayOrderLegacyRaw !== null && typeof badges.displayOrderLegacyRaw !== "string") return false;
-    const integrations = record.records.integrations;
-    if (!validateStringArray(integrations.legacyTags)) return false;
-    const integrationProperties = { ...integrations };
-    delete integrationProperties.legacyTags;
-    if (!validatePropertyMap(integrationProperties)) return false;
-    const violations = record.records.violations;
-    if (!isObject(violations.records)) return false;
-    if (violations.recordPageCount !== undefined && violations.recordPageCount !== null && (!Number.isInteger(violations.recordPageCount) || violations.recordPageCount < 0)) return false;
-    for (const [id,value] of Object.entries(violations.records)) {
-        if (!/^[1-9]\d*$/.test(id) || typeof value !== "string") return false;
+    if (badges.displayOrderLegacyRaw === null && badges.displayOrderLegacy !== null) return false;
+    if (typeof badges.displayOrderLegacyRaw === "string") {
+        if (validateProperty("badge:display_order_v1",badges.displayOrderLegacyRaw).status !== "ok") return false;
+        let parsed;
         try {
-            if (!isObject(JSON.parse(value))) return false;
+            parsed = JSON.parse(badges.displayOrderLegacyRaw);
         } catch {
             return false;
         }
+        if (JSON.stringify(parsed) !== JSON.stringify(badges.displayOrderLegacy)) return false;
     }
-    const violationProperties = { ...violations };
-    delete violationProperties.records;
-    delete violationProperties.recordCountLegacy;
-    delete violationProperties.recordPageCount;
-    if (!validatePropertyMap(violationProperties)) return false;
-    if (violations.recordCountLegacy !== undefined && (!Number.isInteger(violations.recordCountLegacy) || violations.recordCountLegacy < 0)) return false;
+    if (!validateStringArray(integrations.legacyTags)) return false;
+    if (!isObject(violations.records)) return false;
+    for (const [id,value] of Object.entries(violations.records)) {
+        if (!/^\\d+$/.test(id) || typeof value !== "string") return false;
+        if (validateProperty("server:violation_record_" + id,value).status !== "ok") return false;
+    }
     if (violations.recordCountLegacy !== undefined) {
-        const indexes = Object.keys(violations.records).map(Number).sort((a,b) => a-b);
-        if (indexes.length !== violations.recordCountLegacy || indexes.some((index,position) => index !== position + 1)) return false;
-    } else if (Object.keys(violations.records).length > 0) return false;
-    const legacy = record.records.legacy;
-    for (const key of ["rawTags","underscoreTags","unknownBadgeTags","permissionTags","progressTags","unclassifiedTags"]) {
+        if (!Number.isInteger(violations.recordCountLegacy) || violations.recordCountLegacy < 0) return false;
+        if (Object.keys(violations.records).length !== violations.recordCountLegacy) return false;
+    } else if (Object.keys(violations.records).length > 0) {
+        return false;
+    }
+    if (violations.recordPageCount !== undefined && (!Number.isInteger(violations.recordPageCount) || violations.recordPageCount < 0)) return false;
+    for (const key of ["underscoreTags","unknownBadgeTags","permissionTags","unclassifiedTags"]) {
         if (!validateStringArray(legacy[key])) return false;
     }
-    if (!Array.isArray(legacy.warnings)) return false;
+    if (!Array.isArray(legacy.warnings) || legacy.warnings.some(warning => !isObject(warning) || typeof warning.reason !== "string")) return false;
     if (!validatePropertyMap(legacy.unclassifiedProperties)) return false;
     return true;
 }
