@@ -19,8 +19,6 @@ import {
     DISCORD_AUTH_SECRET,
     DISCORD_AUTH_STEP_MINUTES,
     DISCORD_AUTH_CODE_LENGTH,
-    DISCORD_LINKED_PROPERTY,
-    DISCORD_USERNAME_PROPERTY,
     BADGE_ICONS,
     NORMAL_BADGE_SOUND,
     HIDDEN_BADGE_SOUND
@@ -31,7 +29,7 @@ import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
 import { addBadgeOwnership,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
 import { formatRankTag,getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "./rank-state-v4.js";
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "./profile-state-v4.js";
-import { DEFAULT_LUMINOTE_VOLUME,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
+import { DEFAULT_LUMINOTE_VOLUME,getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
@@ -319,22 +317,16 @@ function verifyBundledDiscordAuthCode(player, rawInput) {
 }
 
 function getLinkedDiscordUsername(player) {
-    const linked = player.getDynamicProperty(DISCORD_LINKED_PROPERTY) === true;
-    const savedUser = player.getDynamicProperty(DISCORD_USERNAME_PROPERTY);
-    if (linked && typeof savedUser === "string" && savedUser.length > 0) {
-        return savedUser;
-    }
-    if (ownsBadge(player, "discord")) {
-        return typeof savedUser === "string" && savedUser.length > 0 ? savedUser : "連携済み";
-    }
+    const state = getDiscordLinkState(player);
+    if (state.linked && state.username.length > 0) return state.username;
+    if (ownsBadge(player,"discord")) return state.username.length > 0 ? state.username : "連携済み";
     return null;
 }
-
 async function unlinkDiscord(player,{ notifyPlayer = true } = {}) {
-    const hadBadge = ownsBadge(player, "discord");
-    const hadLinked = player.getDynamicProperty(DISCORD_LINKED_PROPERTY) === true;
-    const hadUsername = typeof player.getDynamicProperty(DISCORD_USERNAME_PROPERTY) === "string"
-        && player.getDynamicProperty(DISCORD_USERNAME_PROPERTY).length > 0;
+    const hadBadge = ownsBadge(player,"discord");
+    const linkState = getDiscordLinkState(player);
+    const hadLinked = linkState.linked;
+    const hadUsername = linkState.username.length > 0;
 
     if (!hadBadge && !hadLinked && !hadUsername) {
         return false;
@@ -345,8 +337,8 @@ async function unlinkDiscord(player,{ notifyPlayer = true } = {}) {
         if (ownership.status !== "ok") return false;
     }
 
-    player.setDynamicProperty(DISCORD_LINKED_PROPERTY, false);
-    player.setDynamicProperty(DISCORD_USERNAME_PROPERTY, "");
+    const cleared = await setDiscordLinkState(player,false,"");
+    if (cleared.status !== "ok") return false;
 
     const currentOrder = getDisplayOrder(player).filter(id => id !== "discord");
     saveDisplayOrder(player, currentOrder);
@@ -1295,8 +1287,11 @@ async function showDiscordAuthForm(player) {
         return showMainMenu(player);
     }
 
-    player.setDynamicProperty(DISCORD_LINKED_PROPERTY, true);
-    player.setDynamicProperty(DISCORD_USERNAME_PROPERTY, verifiedUsername);
+    const linked = await setDiscordLinkState(player,true,verifiedUsername);
+    if (linked.status !== "ok") {
+        player.sendMessage("§cDiscord連携情報を保存できませんでした。もう一度お試しください。");
+        return showMainMenu(player);
+    }
     await awardBadge(player,"discord",true);
     await showIssuedDiscordVerifyCodeForm(player, verifiedUsername);
 }
