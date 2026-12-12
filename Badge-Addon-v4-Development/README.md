@@ -62,3 +62,10 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - `migration-v4.js` now cross-checks violation record indexes against `server:violation_record_count`, detecting gaps and orphaned records caused by interrupted legacy writes. It also validates integer arithmetic in management history adjustments and integer fields in violation records. This is static implementation only; no Bedrock runtime test has been performed.
 
 - Added [migration-matrix-v4.md](./migration-matrix-v4.md), a source-derived inventory of v3.0.0 Dynamic Properties and tag families, with preservation/validation notes and explicit unresolved production configuration. It is not a live-world inventory and does not authorize deletion.
+
+### Backend-neutral migration payload builder
+
+- Added `Badge-Addon_BP/scripts/migration-payload-v4.js`. It accepts only a successful preflight snapshot, preserves the complete legacy property map and tag set, and separately extracts recognized legacy badge ownership, unknown badge tags, rank tags, permission tags, old underscore tags, progress tags, integration tags, and unclassified tags.
+- This payload is an intermediate migration representation only. It deliberately does not choose the eventual Dynamic Property layout or other storage backend; the storage design decision remains open pending capacity, performance, persistence, identity, and migration research.
+- Ran a Node.js fixture test against the same module logic: 10 assertions passed, covering successful extraction, tag-family separation, duplicate tag de-duplication, unknown property/vector preservation, source immutability, and rejection of invalid snapshots/tags. This is not a Bedrock Script API runtime test.
+- No player data is written, no legacy tag/property is deleted, and no migration-complete marker is set.
