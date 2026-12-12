@@ -710,6 +710,7 @@ function updateLoginStreak(player) {
 
 const previousLocations = new Map();
 const pendingDistances = new Map();
+const conditionReadWarnings = new Set();
 
 function updateMovementDistance() {
     for (const player of world.getAllPlayers()) {
