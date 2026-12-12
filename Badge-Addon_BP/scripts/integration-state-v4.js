@@ -5,16 +5,30 @@ const integrationStates = new Map();
 const integrationQueues = new Map();
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
-function validateIntegrationRecord(record) {
+function validateLegacyIntegrationRecord(record) {
     return isObject(record)
         && Array.isArray(record.legacyTags)
-        && record.legacyTags.every(tag => typeof tag === "string" && tag.length > 0)
+        && record.legacyTags.every(tag => typeof tag === "string" && tag.length > 0);
+}
+
+function validateIntegrationRecord(record) {
+    return validateLegacyIntegrationRecord(record)
         && isObject(record.luminote)
         && typeof record.luminote.musicOff === "boolean"
         && Number.isInteger(record.luminote.volume)
         && record.luminote.volume >= 0
         && record.luminote.volume <= 100
         && record.luminote.volume % 10 === 0;
+}
+
+function getLegacyLuminoteSettings(tags) {
+    const volumeTag = tags.find(tag => tag.startsWith("luminote_volume_"));
+    const rawVolume = volumeTag ? Number(volumeTag.slice("luminote_volume_".length)) : DEFAULT_LUMINOTE_VOLUME;
+    const volume = Number.isFinite(rawVolume) ? Math.max(0,Math.min(100,Math.round(rawVolume / 10) * 10)) : DEFAULT_LUMINOTE_VOLUME;
+    return {
+        musicOff: tags.includes("luminote_music_off"),
+        volume
+    };
 }
 
 function enqueueIntegrationUpdate(player,task) {
@@ -31,12 +45,30 @@ async function loadIntegrationState(player) {
     if (!player || typeof player.id !== "string" || player.id.length === 0) return { status: "error",reason: "invalid_player" };
     const pending = integrationQueues.get(player.id);
     if (pending) await pending.catch(() => undefined);
-    const result = readPlayerRecord(player,"integrations",validateIntegrationRecord);
+    const result = readPlayerRecord(player,"integrations",validateLegacyIntegrationRecord);
     if (result.status !== "ok") {
         integrationStates.delete(player.id);
         return { status: "error",reason: "integration_record_unavailable",detail: result };
     }
-    integrationStates.set(player.id,JSON.parse(JSON.stringify(result.value)));
+    let value = result.value;
+    if (!Object.prototype.hasOwnProperty.call(value,"luminote")) {
+        value = { ...value,luminote: getLegacyLuminoteSettings(value.legacyTags) };
+        const upgraded = await writePlayerRecord(player,"integrations",value,validateIntegrationRecord);
+        if (upgraded.status !== "ok") {
+            integrationStates.delete(player.id);
+            return { status: "error",reason: "integration_record_upgrade_failed",detail: upgraded };
+        }
+        const verified = readPlayerRecord(player,"integrations",validateIntegrationRecord);
+        if (verified.status !== "ok") {
+            integrationStates.delete(player.id);
+            return { status: "error",reason: "integration_record_upgrade_verification_failed",detail: verified };
+        }
+        value = verified.value;
+    } else if (!validateIntegrationRecord(value)) {
+        integrationStates.delete(player.id);
+        return { status: "error",reason: "integration_record_invalid_luminote_data" };
+    }
+    integrationStates.set(player.id,JSON.parse(JSON.stringify(value)));
     return { status: "ok" };
 }
 
