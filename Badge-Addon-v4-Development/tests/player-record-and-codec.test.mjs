@@ -446,8 +446,9 @@ test("rank state tracks tag ownership, locked priority, selection, and display t
     assert.equal(getDisplayedRank(player),"rank_admin_locked");
     assert.equal((await selectRank(player,"rank_veteran")).status,"ok");
     assert.equal(getDisplayedRank(player),"rank_admin_locked");
-    assert.equal((await selectRank(player,"rank_mod_locked",false)).reason,"locked_rank_permission_required");
-    assert.equal((await selectRank(player,"rank_mod_locked",true)).status,"ok");
+    assert.equal((await selectRank(player,"rank_mod_locked")).reason,"locked_rank_permission_required");
+    player.tags.push("badge_admin");
+    assert.equal((await selectRank(player,"rank_mod_locked")).status,"ok");
     assert.equal(getDisplayedRank(player),"rank_mod_locked");
     player.tags = ["rank_member","rank_veteran","rank_admin_locked"];
     await syncRankState(player);
