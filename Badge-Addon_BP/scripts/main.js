@@ -621,7 +621,20 @@ function restoreManualBackup(admin,backupId) {
         for (const playerId of restoredIds) {
             const player = onlinePlayers.get(playerId);
             const rollback = rollbackSnapshots.get(playerId);
-            if (!player || !rollback || !restorePlayerSnapshot(player,rollback)) rollbackFailed++;
+            if (!player || !rollback) {
+                rollbackFailed++;
+                continue;
+            }
+            try {
+                if (!applyPlayerSnapshotData(player,rollback)) throw new Error("ロールバック検証に失敗しました。");
+                ownedBadgeCache.delete(player.id);
+                syncRankTags(player);
+                refreshNameTag(player);
+                if (!savePlayerSnapshot(capturePlayerSnapshot(player))) throw new Error("ロールバック後スナップショットの保存に失敗しました。");
+            } catch (error) {
+                rollbackFailed++;
+                console.warn(`[Badge] global restore rollback failed for ${player.name}: ${error}`);
+            }
         }
         for (const playerId of queuedIds) {
             try {
