@@ -54,7 +54,7 @@ test("player record groups known legacy values and retains unknown values",() =>
     assert.equal(record.records.violations.recordCountLegacy,1);
     assert.deepEqual(record.records.legacy.unclassifiedProperties["custom:future_property"],{x:1,y:2,z:3});
     assert.deepEqual(record.records.legacy.unclassifiedTags,["future_tag"]);
-    assert.deepEqual(record.records.badges.rankTags,["rank_gold"]);
+    assert.deepEqual(record.records.badges.rankTagsAtMigration,["rank_gold"]);
     assert.deepEqual(record.records.legacy.permissionTags,["badge_admin"]);
     assert.deepEqual(record.records.legacy.underscoreTags,["badge_legacy"]);
     assert.equal(payload.legacyProperties["badge:playtime_seconds"],120);
@@ -241,7 +241,7 @@ test("legacy snapshot migrates through payload into a validated player record",(
     const record = buildPlayerRecordV4(payload);
     assert.equal(validatePlayerRecordV4(record),true);
     assert.deepEqual(record.records.badges.ownedIds,["alpha"]);
-    assert.deepEqual(record.records.badges.rankTags,["rank_gold"]);
+    assert.deepEqual(record.records.badges.rankTagsAtMigration,["rank_gold"]);
     assert.deepEqual(record.records.legacy.permissionTags,["badge_admin"]);
     assert.deepEqual(record.records.legacy.progressTags,["stamp_1"]);
     assert.deepEqual(record.records.legacy.rawTags,player.tags);
