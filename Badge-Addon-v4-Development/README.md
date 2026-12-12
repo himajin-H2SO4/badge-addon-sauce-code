@@ -76,3 +76,11 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Provisional candidate: player-scoped Dynamic Properties for canonical player records, a compact world-scoped directory/schema index, and no canonical scoreboard storage. This is not a final choice; capacity/performance/Realm behavior still require tests.
 - Stable Entity `id` is documented as consistent across loads of a world instance; Player `persistentId` remains pre-release in current docs and is not adopted.
 - Dynamic Property string values are limited to 32,767 bytes per the 1.20.40 release notes; total per-entity byte count is diagnostic, not a documented hard capacity. `setDynamicProperties` does not document transaction atomicity.
+
+### Storage and load test plan
+
+- Added [storage-load-test-plan-v4.md](./storage-load-test-plan-v4.md).
+- The plan uses the actual v3.0.0 source schedule as its baseline: playtime is persisted every second, movement is sampled every tick and saved every 20 ticks, and the broader periodic checks run every 20 ticks.
+- At 51 online players, playtime alone implies at least 102 Dynamic Property get/set calls per second. This is a source-derived call count, not a performance measurement.
+- Defines solo/10/25/51-player scenarios, 300 sequential distinct accounts for directory growth, representative gameplay mix, profiler and storage metrics, fault-injection tests, and a playtime checkpoint experiment that makes the data-loss tradeoff explicit.
+- No Bedrock or Realm benchmark has been run. No storage layout or checkpoint interval has been finalized.
