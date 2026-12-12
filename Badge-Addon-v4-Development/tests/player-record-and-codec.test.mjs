@@ -387,7 +387,7 @@ test("badge state deduplicates repeated pending ownership requests",async() => {
 
 import { readFileSync } from "node:fs";
 import { BADGES } from "../../Badge-Addon_BP/scripts/badges.js";
-import { getDisplayedRank,getRankState,selectRank,setRankDisplayEnabled,syncRankState } from "../../Badge-Addon_BP/scripts/rank-state-v4.js";
+import { getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "../../Badge-Addon_BP/scripts/rank-state-v4.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
@@ -471,6 +471,7 @@ test("rank state tracks tag ownership, locked priority, selection, and display t
     assert.equal(getDisplayedRank(player),"rank_veteran");
     await setRankDisplayEnabled(player,false);
     assert.equal(getDisplayedRank(player),null);
+    assert.equal(getSelectedRank(player),"rank_veteran");
     await setRankDisplayEnabled(player,true);
     assert.equal(getDisplayedRank(player),"rank_veteran");
 });
