@@ -203,3 +203,11 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - After migration and badge-state load, `checkMigratedProgressBadges` re-evaluates playtime, movement/placement, bread collections, event counters, and bug-report counters so thresholds reached during migration are not missed.
 - Movement distance is accumulated and saved while migration is pending; condition-bound badge evaluation runs only after the badge state is loaded.
 - Important boundary: the migrated `stats`, `progress`, `profile`, `integrations`, and `violations` records are currently preserved migration records/snapshots. Existing runtime code still reads/writes the corresponding legacy Dynamic Properties/tags. The internal `badges` record is authoritative for badge possession and rank selection. Runtime adapters for the other groups remain unfinished; do not treat all player data as switched to the new record store yet.
+
+### Domain validation for migrated player records
+
+- `player-record-v4.js` now validates the actual value types and structures in stats, progress, profile, integrations, badge legacy metadata, and violation summary records by reusing the migration preflight property validator.
+- Legacy display order is stored as both its raw JSON string and parsed string array; the validator checks that both representations match.
+- Violation record payloads are individually validated, indexes must be canonical positive decimal strings and contiguous from 1, and the record count must match the number of stored records.
+- Unknown legacy properties are still preserved, but their values must remain valid Dynamic Property primitives or Vector3-shaped values. Raw tags, progress tags, warnings, and other preservation arrays are validated.
+- Added negative-value, wrong-type, mismatched-display-order, malformed-index, and gap regression cases. The suite is configured to run under GitHub Actions, but no successful workflow execution has been confirmed.
