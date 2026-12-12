@@ -200,6 +200,7 @@ function getPlayerStorageBytes(player) {
 }
 
 export {
+    MAX_DYNAMIC_PROPERTY_STRING_BYTES,
     getPlayerStorageBytes,
     getUtf8ByteLength,
     readJson,
