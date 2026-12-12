@@ -801,9 +801,13 @@ function checkMovementAndPlacementBadges(player) {
     const distanceResult = readNonnegativeNumberProperty(player,DISTANCE_PROPERTY);
     const placedResult = readNonnegativeNumberProperty(player,PLACE_PROPERTY);
     if (distanceResult.status !== "ok" || placedResult.status !== "ok") {
-        console.warn(`[Badge] condition evaluation skipped for ${player.name}: movement or placement statistic unavailable`);
+        if (!conditionReadWarnings.has(player.id)) {
+            console.warn(`[Badge] condition evaluation skipped for ${player.name}: movement or placement statistic unavailable`);
+            conditionReadWarnings.add(player.id);
+        }
         return;
     }
+    conditionReadWarnings.delete(player.id);
     const distance = distanceResult.value;
     const placed = placedResult.value;
     const movementTiers = [{id:"move-1",threshold:1000},{id:"move-2",threshold:10000},{id:"move-4",threshold:100000},{id:"move-3",threshold:1000000}];
@@ -2118,6 +2122,7 @@ world.afterEvents.playerSpawn.subscribe(event => {
 
 world.afterEvents.playerLeave.subscribe(event => {
     previousLocations.delete(event.playerId);
+    conditionReadWarnings.delete(event.playerId);
     unloadBadgeState(event.playerId);
 });
 
