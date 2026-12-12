@@ -1565,19 +1565,17 @@ async function showRanking(player) {
 
 async function showRankManagementForTarget(admin,target) {
     if (!admin.hasTag(ADMIN_TAG) && !isServerAdmin(admin)) return showAdminPlayerInfo(admin);
-    const current = getRankText(target).trim() || "なし";
-    const currentValue = current === "なし" ? "" : current.substring(current.indexOf("[") + 1,current.lastIndexOf("]"));
-    const form = new ModalFormData().title("ランク管理").textField("設定するランク名（空欄で解除）",currentValue);
-    const result = await form.show(admin);
-    if (result.canceled) return showAdminPlayerInfo(admin);
-    const value = String(result.formValues?.[0] ?? "").trim();
-    for (const tag of target.getTags()) if (tag.startsWith("rank_")) target.removeTag(tag);
-    target.setDynamicProperty("badge:rank_display",value);
-    refreshNameTag(target);
-    admin.sendMessage(value ? "§a" + target.name + " のランクを更新しました。" : "§a" + target.name + " のランクを解除しました。");
+    const rankTags = target.getTags().filter(tag => tag.startsWith("rank_"));
+    const body = [
+        "現在の表示ランク: " + (getRankText(target).trim() || "なし"),
+        "",
+        "所持ランク:",
+        rankTags.length ? rankTags.join("\n") : "なし"
+    ].join("\n");
+    const form = new ActionFormData().title("ランク情報").body(body).button("§0戻る");
+    await form.show(admin);
     return showAdminPlayerInfo(admin);
 }
-
 async function showViolationTargetMenu(admin,target) {
     if (!isServerAdmin(admin)) return showAdminPlayerInfo(admin);
     const form = new ActionFormData().title("違反点数管理").body(target.name + " の現在の違反点数: " + getViolationPoints(target) + "点").button("§0違反点数を追加").button("§0違反履歴を確認").button("§0記録を取り消す").button("§0手動で減点").button("§0戻る");
@@ -1607,12 +1605,11 @@ async function showAdminPlayerInfo(admin) {
     const distance = getNumberProperty(target,DISTANCE_PROPERTY);
     const lastLogin = target.getDynamicProperty(LAST_LOGIN_PROPERTY) || "未記録";
     const body = ["プレイヤー名: " + target.name,"プレイヤーID: " + target.id,"状態: オンライン","最終ログイン日: " + lastLogin,"ランク: " + rank,"プレイ時間: " + Math.floor(playtime/3600) + "時間","累計ログイン日数: " + loginDays + "日","設置数: " + placed.toLocaleString("ja-JP") + "個","破壊数: " + broken.toLocaleString("ja-JP") + "個","移動距離: " + Math.floor(distance).toLocaleString("ja-JP") + "m","獲得バッジ数: " + badges + "個"].join("\n");
-    const detail = new ActionFormData().title("プレイヤー情報").body(body).button("§0バッジ管理").button("§0ランク管理").button("§0違反点数管理").button("§0戻る");
+    const detail = new ActionFormData().title("プレイヤー情報").body(body).button("§0ランク情報").button("§0違反点数管理").button("§0戻る");
     const selected = await detail.show(admin);
-    if (selected.canceled || selected.selection === 3) return showAdminPlayerInfo(admin);
-    if (selected.selection === 0) return showManualBadgeGrantList(admin,target);
-    if (selected.selection === 1) return showRankManagementForTarget(admin,target);
-    if (selected.selection === 2) { if (!isServerAdmin(admin)) { admin.sendMessage("§c違反点数管理の権限がありません。"); return showAdminPlayerInfo(admin); } return showViolationTargetMenu(admin,target); }
+    if (selected.canceled || selected.selection === 2) return showAdminPlayerInfo(admin);
+    if (selected.selection === 0) return showRankManagementForTarget(admin,target);
+    if (selected.selection === 1) { if (!isServerAdmin(admin)) { admin.sendMessage("§c違反点数管理の権限がありません。"); return showAdminPlayerInfo(admin); } return showViolationTargetMenu(admin,target); }
 }
 const PROFILE_VISIBILITY_PROPERTIES = { profile: "badge:public_profile", stats: "badge:public_stats", ranking: "badge:public_ranking", badges: "badge:public_badges" };
 
@@ -1951,8 +1948,7 @@ async function showAdminMenu(player) {
     if (res.selection === 1) return showBugReportPlayerList(player);
     if (res.selection === 2) return showManualCountPlayerList(player,"idea");
     if (res.selection === 3) return showManualCountPlayerList(player,"report");
-    if (res.selection === 4) return showManualBadgeGrantPlayerList(player);
-    if (res.selection === 5) return showDiscordUnlinkPlayerList(player);
+    if (res.selection === 4) return showDiscordUnlinkPlayerList(player);
     return showMainMenu(player);
 }
 
@@ -2047,42 +2043,6 @@ async function showCountAdjustmentHistory(admin,target,kind) {
     const form = new ActionFormData().title("実績修正履歴").body(body).button("§0戻る");
     await form.show(admin);
     return showCountManagementMenu(admin,target,kind);
-}
-
-async function showManualBadgeGrantPlayerList(admin) {
-    const players = world.getAllPlayers();
-    const form = new ActionFormData().title("バッジ手動付与").body("付与対象のプレイヤーを選択してください。");
-    for (const target of players) form.button(`§0${target.name}`);
-    form.button("§0戻る");
-    const res = await form.show(admin);
-    if (res.canceled || res.selection === players.length) return showAdminMenu(admin);
-    const target = players[res.selection];
-    if (!target) return showAdminMenu(admin);
-    return showManualBadgeGrantList(admin,target);
-}
-
-async function showManualBadgeGrantList(admin,target) {
-    const available = BADGES.filter(badge => !ownsBadge(target,badge.id));
-    const form = new ActionFormData().title("付与するバッジ").body(`${target.name} に付与するバッジを選択してください。`);
-    for (const badge of available) form.button(formatBadgeLabel(badge));
-    form.button("§0戻る");
-    const res = await form.show(admin);
-    if (res.canceled || res.selection === available.length) return showAdminMenu(admin);
-    const badge = available[res.selection];
-    if (!badge) return showAdminMenu(admin);
-    const reasonForm = new ModalFormData().title("手動付与理由").textField("付与理由（必須）","理由を入力");
-    const reasonRes = await reasonForm.show(admin);
-    if (reasonRes.canceled) return showManualBadgeGrantList(admin,target);
-    const reason = String(reasonRes.formValues?.[0] ?? "").trim();
-    if (!reason) {
-        admin.sendMessage("§c付与理由を入力してください。");
-        return showManualBadgeGrantList(admin,target);
-    }
-    if (await awardBadge(target,badge.id,true)) {
-        appendBadgeManagementHistory(target,{type:"manual_grant",badgeId:badge.id,reason,admin:admin.name,at:Date.now()});
-        admin.sendMessage(`§a${target.name} に「${badge.name}」を付与しました。`);
-    }
-    return showAdminMenu(admin);
 }
 
 async function showBugReportPlayerList(admin) {
