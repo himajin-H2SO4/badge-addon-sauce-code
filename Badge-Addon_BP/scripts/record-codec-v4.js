@@ -52,12 +52,15 @@ function decodeRecord(encoded,validator = () => true) {
     if (!Number.isInteger(encoded.totalBytes) || encoded.totalBytes < 1) {
         return { status: "error",reason: "invalid_total_bytes" };
     }
+    if (!Number.isInteger(encoded.maxChunkBytes) || encoded.maxChunkBytes < 4 || encoded.maxChunkBytes > MAX_DYNAMIC_PROPERTY_STRING_BYTES) {
+        return { status: "error",reason: "invalid_chunk_limit" };
+    }
     let serialized = "";
     let totalBytes = 0;
     for (const chunk of encoded.chunks) {
         if (typeof chunk !== "string" || chunk.length === 0) return { status: "error",reason: "invalid_chunk_value" };
         const bytes = getUtf8ByteLength(chunk);
-        if (bytes > MAX_DYNAMIC_PROPERTY_STRING_BYTES) return { status: "error",reason: "chunk_too_large" };
+        if (bytes > encoded.maxChunkBytes) return { status: "error",reason: "chunk_too_large" };
         serialized += chunk;
         totalBytes += bytes;
     }
