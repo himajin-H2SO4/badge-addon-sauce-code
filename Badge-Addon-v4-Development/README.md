@@ -195,3 +195,11 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Reading a display order no longer silently writes normalized data. It returns a safe normalized view; explicit initialization/settings save performs persistence.
 - BP/RP manifests and the script version label now identify this branch as `v4.0.0-dev` with manifest version arrays `[4,0,0]`; pack UUIDs and Script API dependencies remain unchanged.
 - Source-level changes are committed and verified from GitHub. Bedrock/Realm execution remains untested.
+
+### Migration-time measurement continuity and remaining runtime adapters
+
+- Corrected the initialization gate so measurement and legacy progress updates continue while a player's migration is queued: playtime, movement distance, block placement/breaking, and item/event progress continue writing their existing legacy Dynamic Properties.
+- Badge ownership mutations and player menus remain gated until the internal badge record is loaded. `awardBadge` now exits without attempting a write while unloaded.
+- After migration and badge-state load, `checkMigratedProgressBadges` re-evaluates playtime, movement/placement, bread collections, event counters, and bug-report counters so thresholds reached during migration are not missed.
+- Movement distance is accumulated and saved while migration is pending; condition-bound badge evaluation runs only after the badge state is loaded.
+- Important boundary: the migrated `stats`, `progress`, `profile`, `integrations`, and `violations` records are currently preserved migration records/snapshots. Existing runtime code still reads/writes the corresponding legacy Dynamic Properties/tags. The internal `badges` record is authoritative for badge possession and rank selection. Runtime adapters for the other groups remain unfinished; do not treat all player data as switched to the new record store yet.
