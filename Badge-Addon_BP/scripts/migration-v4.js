@@ -83,7 +83,7 @@ function parseJsonProperty(id,raw) {
     if (id.startsWith("server:violation_record_")) {
         const suffix = id.slice("server:violation_record_".length);
         const index = Number(suffix);
-        if (!/^[1-9]\\d*$/.test(suffix) || !isPlainObject(value) || !Number.isInteger(index) || index < 1 || value.id !== index || !isFiniteNumber(value.timestamp) || value.timestamp < 0 || typeof value.action !== "string" || !Number.isInteger(value.delta) || typeof value.description !== "string" || value.description.length > 200 || typeof value.admin !== "string" || value.admin.length > 40 || !Number.isInteger(value.relatedId)) {
+        if (!/^[1-9]\d*$/.test(suffix) || !isPlainObject(value) || !Number.isInteger(index) || index < 1 || value.id !== index || !isFiniteNumber(value.timestamp) || value.timestamp < 0 || typeof value.action !== "string" || !Number.isInteger(value.delta) || typeof value.description !== "string" || value.description.length > 200 || typeof value.admin !== "string" || value.admin.length > 40 || !Number.isInteger(value.relatedId)) {
             return { status: "error",reason: "invalid_structure",property: id };
         }
     }
