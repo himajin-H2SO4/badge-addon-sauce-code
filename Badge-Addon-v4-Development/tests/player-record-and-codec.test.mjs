@@ -545,6 +545,7 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.doesNotMatch(main,/badge:display_order_v1|badge:earned_at_v1|badge:management_history_v1|badge:was_operator_v1|badge:login_streak|badge:last_login_date|badge:total_login_days|server:violation_/);
     assert.match(main,/function updatePlaytime\(player\) \{\s*let state = playtimeStates\.get\(player\.id\);/);
     assert.match(main,/isPlaytimeFlushReady\(state,Date\.now\(\)\)/);
+    assert.match(main,/world\.beforeEvents\.playerLeave\.subscribe\(event => \{[\s\S]*?flushPlaytimeState\(player,state,true\)/);
     assert.match(main,/player\.setDynamicProperty\(PLAYTIME_PROPERTY,advanced\.totalSeconds\)/);
     assert.match(main,/playtimeState\.pendingSeconds === 0\) playtimeStates\.delete\(event\.playerId\)/);
     assert.match(main,/function updateBlockCategoryCount\(player,typeId,kind\) \{[\s\S]*?invalid_json/);
