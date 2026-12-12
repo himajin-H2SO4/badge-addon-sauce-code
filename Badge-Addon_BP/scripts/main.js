@@ -1641,7 +1641,7 @@ async function showStatistics(player) {
     return showMainMenu(player);
 }
 
-async async function showMainMenu(player) {
+async function showMainMenu(player) {
     const actions = [
         { label: "§0バッジ一覧", run: () => showOwnedBadges(player) },
         { label: "§0表示設定", run: () => showDisplaySettings(player) },
