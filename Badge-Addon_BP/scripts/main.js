@@ -113,20 +113,30 @@ const BADGE_TIERS = [
 ];
 
 const tagFor = id => `${BADGE_PREFIX}${id}`;
+const ownedBadgeCache = new Map();
 
 function getOwnedBadgeIds(player) {
-    return [...new Set(getStringArrayProperty(player, OWNED_BADGES_PROPERTY).filter(id => BADGES.some(badge => badge.id === id)))];
+    const cached = ownedBadgeCache.get(player.id);
+    if (cached) return [...cached];
+    const ids = [...new Set(getStringArrayProperty(player, OWNED_BADGES_PROPERTY).filter(id => typeof id === "string" && BADGES.some(badge => badge.id === id)))];
+    ownedBadgeCache.set(player.id, new Set(ids));
+    return ids;
 }
 
 function saveOwnedBadgeIds(player, ids) {
-    const validIds = [...new Set(ids.filter(id => BADGES.some(badge => badge.id === id)))];
+    const validIds = [...new Set(ids.filter(id => typeof id === "string" && BADGES.some(badge => badge.id === id)))];
     const serialized = JSON.stringify(validIds);
     player.setDynamicProperty(OWNED_BADGES_PROPERTY, serialized);
-    return player.getDynamicProperty(OWNED_BADGES_PROPERTY) === serialized;
+    const verified = player.getDynamicProperty(OWNED_BADGES_PROPERTY) === serialized;
+    if (verified) ownedBadgeCache.set(player.id, new Set(validIds));
+    return verified;
 }
 
 const ownsBadge = (player, id) => getOwnedBadgeIds(player).includes(id);
-const getOwnedBadges = player => BADGES.filter(b => ownsBadge(player, b.id));
+const getOwnedBadges = player => {
+    const ownedIds = new Set(getOwnedBadgeIds(player));
+    return BADGES.filter(badge => ownedIds.has(badge.id));
+};
 
 const glyphFor = id =>
     BADGE_ICONS[id] === undefined
@@ -1681,6 +1691,7 @@ async function showDisplaySettings(player) {
     }
 
     form.button("§0表示順を変更");
+    form.button("§0ランク表示設定");
     form.button("§0戻る");
 
     const res = await form.show(player);
@@ -1711,7 +1722,49 @@ async function showDisplaySettings(player) {
         return showReorderMenu(player);
     }
 
+    if (res.selection === owned.length + 1) {
+        return showRankSettings(player);
+    }
+
     return showMainMenu(player);
+}
+
+async function showRankSettings(player) {
+    const order = syncRankTags(player);
+    const lockedRanks = order.filter(tag => tag.endsWith("_locked"));
+    const isBadgeAdmin = player.hasTag(ADMIN_TAG);
+    const availableRanks = lockedRanks.length > 0
+        ? (isBadgeAdmin ? lockedRanks : [])
+        : order.filter(tag => !tag.endsWith("_locked"));
+    const selectedProperty = lockedRanks.length > 0
+        ? LOCKED_RANK_SELECTION_PROPERTY
+        : NORMAL_RANK_SELECTION_PROPERTY;
+    const currentSelection = player.getDynamicProperty(selectedProperty);
+    const currentTag = typeof currentSelection === "string" && availableRanks.includes(currentSelection)
+        ? currentSelection
+        : availableRanks[0];
+
+    const form = new ActionFormData()
+        .title("ランク表示設定")
+        .body(lockedRanks.length > 0 && !isBadgeAdmin
+            ? "固定ランクが表示されています。通常ランクは固定ランクがなくなるまで表示されません。"
+            : availableRanks.length > 0
+                ? "表示するランクを選択してください。"
+                : "表示できるランクがありません。");
+
+    for (const tag of availableRanks) {
+        form.button(`${tag === currentTag ? "§a[表示中] " : "§7"}§0${formatRankTag(tag).replace(/§./g, "")}`);
+    }
+    form.button("§0戻る");
+
+    const res = await form.show(player);
+    if (res.canceled || res.selection === availableRanks.length) return showDisplaySettings(player);
+
+    const selectedTag = availableRanks[res.selection];
+    if (!selectedTag) return showRankSettings(player);
+    player.setDynamicProperty(selectedProperty, selectedTag);
+    refreshNameTag(player);
+    return showRankSettings(player);
 }
 
 async function showReorderMenu(player) {
@@ -2003,6 +2056,10 @@ world.afterEvents.playerSpawn.subscribe(event => {
     system.run(() => {
         initializePlayer(event.player, true);
     });
+});
+
+world.afterEvents.playerLeave.subscribe(event => {
+    ownedBadgeCache.delete(event.playerId);
 });
 
 world.afterEvents.itemUse.subscribe(event => {
