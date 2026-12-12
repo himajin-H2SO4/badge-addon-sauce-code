@@ -102,3 +102,11 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Added strict payload shape and string-array validation before transformation.
 - Node.js fixture validation: 16 assertions passed for grouping, retention, deduplication, rank/permission separation, violation record retention, malformed input rejection, and source immutability. The tests were run against an equivalent local harness, not in Bedrock.
 - The output is a logical data model only; it does not commit to Player vs World storage placement, JSON shard size, or write ordering.
+
+### Bounded JSON record codec
+
+- Added `scripts/record-codec-v4.js` for backend-neutral JSON serialization into UTF-8-safe chunks, using the Dynamic Property string-value ceiling as the default maximum.
+- Chunk boundaries follow Unicode code points, so surrogate pairs are not split. The encoded envelope records format, chunk count, total UTF-8 byte length, configured chunk limit, and chunks.
+- Decoding validates the envelope, each chunk's byte limit, chunk count, total byte count, JSON syntax, and caller-provided schema validator before returning a value.
+- The codec does not perform writes, choose Player/World storage placement, or provide cryptographic integrity/authentication. It is a bounded serializer only.
+- Node.js tests: 12 assertions passed, including multibyte Japanese/emoji round trips, multi-chunk reconstruction, chunk-boundary limits, malformed envelopes, byte-count mismatch, and schema rejection. This is not a Bedrock runtime test.
