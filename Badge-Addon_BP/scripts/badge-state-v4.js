@@ -45,7 +45,7 @@ function validateBadgeRecord(record) {
         && (record.legacyMetadata["badge:earned_at_v1"] === undefined || (() => { try { return isValidEarnedAt(JSON.parse(record.legacyMetadata["badge:earned_at_v1"])); } catch { return false; } })())
         && (record.legacyMetadata["badge:management_history_v1"] === undefined || (() => { try { return isValidManagementHistory(JSON.parse(record.legacyMetadata["badge:management_history_v1"])); } catch { return false; } })())
         && (record.displayOrderLegacy === null || (Array.isArray(record.displayOrderLegacy) && record.displayOrderLegacy.every(id => typeof id === "string" && id.length > 0)))
-        && (record.displayOrder === undefined || (Array.isArray(record.displayOrder) && record.displayOrder.every(id => typeof id === "string" && id.length > 0) && new Set(record.displayOrder).size === record.displayOrder.length))
+        && (record.displayOrder === undefined || (Array.isArray(record.displayOrder) && record.displayOrder.length <= 10 && record.displayOrder.every(id => typeof id === "string" && id.length > 0) && new Set(record.displayOrder).size === record.displayOrder.length))
         && validateDisplayOrderFields(record);
 }
 
@@ -100,7 +100,7 @@ function getBadgeDisplayOrder(player) {
 }
 
 function setBadgeDisplayOrder(player,ids) {
-    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || id.length === 0) || new Set(ids).size !== ids.length) {
+    if (!Array.isArray(ids) || ids.length > 10 || ids.some(id => typeof id !== "string" || id.length === 0) || new Set(ids).size !== ids.length) {
         return Promise.resolve({ status: "error",reason: "invalid_display_order" });
     }
     return updateBadgeRecord(player,record => {
