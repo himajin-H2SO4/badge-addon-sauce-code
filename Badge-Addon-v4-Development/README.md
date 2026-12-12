@@ -272,3 +272,11 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Badge encyclopedia detail and admin history screens now read the cached badge record. Unrelated legacy metadata remains preserved.
 - GitHub Actions run #113 for commit `0fe5e3fa2e69166863fc1109cb7ca7995b3e5ada` succeeded: all BP script syntax checks passed; Node regression tests reported 41 passed, 0 failed.
 - Bedrock/Realms runtime behavior remains untested.
+
+### Badge display-order runtime adapter
+
+- The badge display order is now read from and written to the internal badge record. The original `badge:display_order_v1` property remains preserved in the migration record as legacy evidence; main runtime no longer reads or writes that Dynamic Property.
+- On initialization, the migrated legacy order is normalized using current ownership, tier rules, and the existing maximum of 10, then copied into the canonical `displayOrder` field. If no legacy order existed, the existing default-display behavior is retained and saved.
+- Badge acquisition, revocation, Discord unlink, display toggles, and reorder UI now await verified record writes before treating the new order as saved. Name-tag rendering reads the cached record.
+- GitHub Actions run #118 for commit `dd4f52d273abfe065100b43b8c8cd5f66bbfae83` succeeded: all BP script syntax checks passed; Node regression tests reported 43 passed, 0 failed.
+- Bedrock/Realms runtime behavior remains untested.
