@@ -92,7 +92,7 @@ function validateProperty(id,value) {
     if (STRING_PROPERTIES.has(id)) {
         return typeof value === "string" ? { status: "ok" } : { status: "error",reason: "type_mismatch",property: id };
     }
-    if (JSON_PROPERTIES.has(id) || /^server:violation_record_\\d+$/.test(id)) {
+    if (JSON_PROPERTIES.has(id) || /^server:violation_record_\d+$/.test(id)) {
         if (typeof value !== "string") return { status: "error",reason: "type_mismatch",property: id };
         const parsed = parseJsonProperty(id,value);
         return parsed.status === "ok" ? { status: "ok" } : parsed;
@@ -157,7 +157,7 @@ function captureLegacyState(player,knownBadgeIds = []) {
             oldUnderscoreTags.push(tag);
         } else if (tag.startsWith("rank_")) {
             rankTags.push(tag);
-        } else if (/^(stamp_\\d+|secret_cmd_\\d+|cevent_star|cevent_stamp_\\d+)$/.test(tag)) {
+        } else if (/^(stamp_\d+|secret_cmd_\d+|cevent_star|cevent_stamp_\d+)$/.test(tag)) {
             progressTags.push(tag);
         } else if (tag === "luminote_installed" || tag === "luminote_music_off" || tag.startsWith("luminote_volume_")) {
             integrationTags.push(tag);
