@@ -367,3 +367,17 @@ test("badge state deduplicates repeated pending ownership requests",async() => {
     assert.equal((await first).changed,true);
     assert.equal(ownsBadge(player,"queued"),true);
 });
+
+import { readFileSync } from "node:fs";
+
+test("main integration uses internal badge ownership and removes old admin grant paths",() => {
+    const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
+    assert.match(main,/runLegacyMigrationV4/);
+    assert.match(main,/loadBadgeState/);
+    assert.doesNotMatch(main,/tagFor\(/);
+    assert.doesNotMatch(main,/migrateOldBadgeTags/);
+    assert.doesNotMatch(main,/showManualBadgeGrant/);
+    assert.doesNotMatch(main,/バッジを手動付与/);
+    assert.doesNotMatch(main,/target\.removeTag\(tag\)/);
+    assert.doesNotMatch(main,/setDynamicProperty\("badge:rank_display"/);
+});
