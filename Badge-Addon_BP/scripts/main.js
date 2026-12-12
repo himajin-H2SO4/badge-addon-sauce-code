@@ -1567,6 +1567,7 @@ function checkAllBadgeConditions(player) {
 }
 
 function initializePlayer(player, isJoining = false) {
+    applyPendingRestore(player);
     migrateOldBadgeTags(player);
     syncRankTags(player);
     if (typeof player.getDynamicProperty(FIRST_JOIN_PROPERTY) !== "number") {
@@ -1892,13 +1893,15 @@ async function showViolationAdminMenu(admin) {
         .button("§0違反履歴を確認")
         .button("§0記録を取り消す")
         .button("§0手動で減点")
+        .button("§0手動バックアップを作成")
         .button("§0閉じる");
     const res = await form.show(admin);
-    if (res.canceled || res.selection === 4) return;
+    if (res.canceled || res.selection === 5) return;
     if (res.selection === 0) return showViolationPlayerList(admin,"add");
     if (res.selection === 1) return showViolationPlayerList(admin,"history");
     if (res.selection === 2) return showViolationPlayerList(admin,"cancel");
     if (res.selection === 3) return showViolationPlayerList(admin,"reduce");
+    if (res.selection === 4) return showManualBackupCreate(admin);
 }
 
 async function showViolationPlayerList(admin,mode) {
@@ -2533,7 +2536,54 @@ async function showEncyclopedia(player) {
     return showEncyclopedia(player);
 }
 
+async function showManualBackupCreate(admin) {
+    if (!admin.hasTag(ADMIN_TAG) && !isServerAdmin(admin)) return;
+    admin.sendMessage("§e[Badge] プレイヤーデータのバックアップを作成しています。");
+    const result = createManualBackup(admin);
+    if (result.success) {
+        admin.sendMessage(`§a[Badge] バックアップを作成しました。対象: ${result.playerCount}人 / スキップ: ${result.skippedCount}人`);
+    } else {
+        admin.sendMessage(`§c[Badge] バックアップに失敗しました: ${result.reason}`);
+    }
+    if (admin.hasTag(ADMIN_TAG)) return showAdminMenu(admin);
+    return showViolationAdminMenu(admin);
+}
+
+async function showManualBackupList(admin) {
+    if (!admin.hasTag(ADMIN_TAG)) return;
+    const backups = getManualBackupIndex().slice().reverse();
+    const form = new ActionFormData()
+        .title("バックアップから復元")
+        .body("復元するバックアップを選択してください。");
+    for (const backup of backups) {
+        const date = new Date(backup.createdAt).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"});
+        form.button(`§0${date} / ${backup.playerCount}人 / ${backup.createdBy}`);
+    }
+    form.button("§0戻る");
+    const res = await form.show(admin);
+    if (res.canceled || res.selection === backups.length) return showAdminMenu(admin);
+    const backup = backups[res.selection];
+    if (!backup) return showManualBackupList(admin);
+    return showManualBackupConfirm(admin,backup);
+}
+
+async function showManualBackupConfirm(admin,backup) {
+    if (!admin.hasTag(ADMIN_TAG)) return;
+    const date = new Date(backup.createdAt).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"});
+    const form = new ActionFormData()
+        .title("バックアップ復元の確認")
+        .body(`作成日時: ${date}\n作成者: ${backup.createdBy}\n対象: ${backup.playerCount}人\n作成時に保存できなかった人数: ${backup.skippedCount}\n\n復元すると対象プレイヤーのBadge Add-onデータをバックアップ時点の状態に置き換えます。オフラインプレイヤーは次回参加時に復元されます。`)
+        .button("§c復元を実行")
+        .button("§0戻る");
+    const res = await form.show(admin);
+    if (res.canceled || res.selection === 1) return showManualBackupList(admin);
+    const result = restoreManualBackup(admin,backup.id);
+    admin.sendMessage(`§e[Badge] 復元結果: オンライン ${result.restored}人 / 次回参加時に復元 ${result.queued}人 / 失敗 ${result.failed}人`);
+    return showAdminMenu(admin);
+}
+
 async function showAdminMenu(player) {
+    if (!player.hasTag(ADMIN_TAG)) return;
     const form = new ActionFormData()
         .title("管理者メニュー")
         .body("管理者向け機能を選択してください。")
@@ -2542,6 +2592,8 @@ async function showAdminMenu(player) {
         .button("§0荒らし通報認証数を管理")
         .button("§0バッジを手動付与")
         .button("§0Discord連携を解除")
+        .button("§0手動バックアップを作成")
+        .button("§0バックアップから復元")
         .button("§0戻る");
 
     const res = await form.show(player);
@@ -2551,6 +2603,8 @@ async function showAdminMenu(player) {
     if (res.selection === 2) return showManualCountPlayerList(player,"report");
     if (res.selection === 3) return showManualBadgeGrantPlayerList(player);
     if (res.selection === 4) return showDiscordUnlinkPlayerList(player);
+    if (res.selection === 5) return showManualBackupCreate(player);
+    if (res.selection === 6) return showManualBackupList(player);
     return showMainMenu(player);
 }
 
