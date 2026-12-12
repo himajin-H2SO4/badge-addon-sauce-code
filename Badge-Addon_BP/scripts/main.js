@@ -28,9 +28,9 @@ import {
 
 import { BADGES, BADGE_RARITIES } from "./badges.js";
 import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
-import { addBadgeOwnership,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
+import { addBadgeOwnership,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
 
-const VERSION = "v3.0.0";
+const VERSION = "v4.0.0-dev";
 
 
 const DISPLAY_PROPERTY = "badge:display_order_v1";
@@ -726,6 +726,7 @@ const pendingDistances = new Map();
 
 function updateMovementDistance() {
     for (const player of world.getAllPlayers()) {
+        if (!isBadgeStateLoaded(player)) continue;
         try {
             const location = player.location;
             const dimensionId = player.dimension.id;
@@ -2133,6 +2134,7 @@ world.afterEvents.itemUse.subscribe(event => {
     const player = event.source;
 
     if (!player || player.typeId !== "minecraft:player") return;
+    if (!isBadgeStateLoaded(player)) return;
     if (!player.isSneaking) return;
 
     if (event.itemStack.typeId === SERVER_ADMIN_MENU_ITEM_ID) {
@@ -2156,6 +2158,7 @@ world.afterEvents.itemUse.subscribe(event => {
 });
 
 world.afterEvents.playerPlaceBlock.subscribe(event => {
+    if (!isBadgeStateLoaded(event.player)) return;
     updatePlacedBlocks(event.player,event.block?.typeId);
     const typeId = event.block?.typeId;
     if (typeId === "minecraft:carved_pumpkin" || typeId === "minecraft:pumpkin") {
@@ -2177,6 +2180,7 @@ world.afterEvents.playerPlaceBlock.subscribe(event => {
 
 world.afterEvents.playerBreakBlock.subscribe(event => {
     const player = event.player;
+    if (!isBadgeStateLoaded(player)) return;
     const brokenType = event.brokenBlockPermutation?.type?.id ?? event.block?.typeId ?? "minecraft:unknown";
     updateBrokenBlocks(player,brokenType);
 });
@@ -2185,8 +2189,9 @@ world.afterEvents.itemCompleteUse.subscribe(event => {
     const player = event.source;
 
     if (!player || player.typeId !== "minecraft:player") return;
+    if (!isBadgeStateLoaded(player)) return;
 
-    registerBread(player, event.itemStack);
+    registerBread(player,event.itemStack);
     registerChristmasBread(player, event.itemStack);
     registerUnhealthyBread(player,event.itemStack);
 });
@@ -2201,6 +2206,7 @@ system.runInterval(() => {
 
 system.runInterval(() => {
     for (const player of world.getAllPlayers()) {
+        if (!isBadgeStateLoaded(player)) continue;
         try {
             updatePlaytime(player);
             checkViolationDecay(player);
@@ -2208,7 +2214,9 @@ system.runInterval(() => {
             checkAllBadgeConditions(player);
             checkSantaEquipment(player);
             checkPlayerHeadBadge(player);
-            syncOperatorBadge(player);
+            syncOperatorBadge(player).catch(error => {
+                console.warn(`[Badge] operator badge sync failed for ${player.name}: ${error}`);
+            });
             refreshNameTag(player);
         } catch (error) {
             console.warn(`[Badge] periodic update failed: ${error}`);
