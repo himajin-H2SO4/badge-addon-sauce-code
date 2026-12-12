@@ -1,8 +1,32 @@
 const playerQueues = new WeakMap();
+const MAX_DYNAMIC_PROPERTY_STRING_BYTES = 32767;
 
 const isValidId = id => typeof id === "string" && id.length > 0 && id.length <= 128;
 const isStoredValue = value => typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value));
 const errorText = error => String(error?.message ?? error ?? "Unknown error").slice(0,500);
+
+function getUtf8ByteLength(value) {
+    let bytes = 0;
+    for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        if (code <= 0x7f) {
+            bytes++;
+        } else if (code <= 0x7ff) {
+            bytes += 2;
+        } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+            const next = value.charCodeAt(i + 1);
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                bytes += 4;
+                i++;
+            } else {
+                bytes += 3;
+            }
+        } else {
+            bytes += 3;
+        }
+    }
+    return bytes;
+}
 
 function enqueue(player,task) {
     const previous = playerQueues.get(player) ?? Promise.resolve();
@@ -18,6 +42,10 @@ function readValue(player,id,expectedType,validator = () => true) {
     try {
         const value = player.getDynamicProperty(id);
         if (value === undefined) return { status: "missing" };
+        if (!isStoredValue(value)) return { status: "error",reason: "unsupported_stored_value" };
+        if (typeof value === "string" && getUtf8ByteLength(value) > MAX_DYNAMIC_PROPERTY_STRING_BYTES) {
+            return { status: "error",reason: "stored_string_too_large" };
+        }
         if (expectedType && typeof value !== expectedType) {
             return { status: "error",reason: "type_mismatch",actualType: typeof value };
         }
@@ -41,9 +69,16 @@ function readJson(player,id,validator = () => true) {
 }
 
 function writeValue(player,id,value,validator = () => true) {
-    if (!isValidId(id)) return { status: "error",reason: "invalid_id" };
-    if (!isStoredValue(value)) return { status: "error",reason: "invalid_value" };
-    if (!validator(value)) return { status: "error",reason: "validation_failed" };
+    if (!isValidId(id)) return Promise.resolve({ status: "error",reason: "invalid_id" });
+    if (!isStoredValue(value)) return Promise.resolve({ status: "error",reason: "invalid_value" });
+    if (typeof value === "string" && getUtf8ByteLength(value) > MAX_DYNAMIC_PROPERTY_STRING_BYTES) {
+        return Promise.resolve({ status: "error",reason: "string_too_large",maxBytes: MAX_DYNAMIC_PROPERTY_STRING_BYTES });
+    }
+    try {
+        if (!validator(value)) return Promise.resolve({ status: "error",reason: "validation_failed" });
+    } catch (error) {
+        return Promise.resolve({ status: "error",reason: "validator_failed",message: errorText(error) });
+    }
     return enqueue(player,() => {
         let previous;
         try {
@@ -72,7 +107,11 @@ function writeValue(player,id,value,validator = () => true) {
 }
 
 function writeJson(player,id,value,validator = () => true) {
-    if (!validator(value)) return Promise.resolve({ status: "error",reason: "validation_failed" });
+    try {
+        if (!validator(value)) return Promise.resolve({ status: "error",reason: "validation_failed" });
+    } catch (error) {
+        return Promise.resolve({ status: "error",reason: "validator_failed",message: errorText(error) });
+    }
     let serialized;
     try {
         serialized = JSON.stringify(value);
@@ -80,7 +119,14 @@ function writeJson(player,id,value,validator = () => true) {
         return Promise.resolve({ status: "error",reason: "serialization_failed",message: errorText(error) });
     }
     if (typeof serialized !== "string") return Promise.resolve({ status: "error",reason: "serialization_failed" });
-    return writeValue(player,id,serialized);
+    return writeValue(player,id,serialized,stored => {
+        if (typeof stored !== "string") return false;
+        try {
+            return validator(JSON.parse(stored));
+        } catch {
+            return false;
+        }
+    });
 }
 
 function writeTransaction(player,entries) {
@@ -91,6 +137,16 @@ function writeTransaction(player,entries) {
     for (const entry of entries) {
         if (!entry || !isValidId(entry.id) || !isStoredValue(entry.value) || ids.has(entry.id)) {
             return Promise.resolve({ status: "error",reason: "invalid_or_duplicate_entry" });
+        }
+        if (typeof entry.value === "string" && getUtf8ByteLength(entry.value) > MAX_DYNAMIC_PROPERTY_STRING_BYTES) {
+            return Promise.resolve({ status: "error",reason: "string_too_large",id: entry.id,maxBytes: MAX_DYNAMIC_PROPERTY_STRING_BYTES });
+        }
+        try {
+            if (entry.validator && !entry.validator(entry.value)) {
+                return Promise.resolve({ status: "error",reason: "validation_failed",id: entry.id });
+            }
+        } catch (error) {
+            return Promise.resolve({ status: "error",reason: "validator_failed",id: entry.id,message: errorText(error) });
         }
         ids.add(entry.id);
     }
@@ -104,7 +160,9 @@ function writeTransaction(player,entries) {
         try {
             for (const entry of entries) player.setDynamicProperty(entry.id,entry.value);
             for (const entry of entries) {
-                if (player.getDynamicProperty(entry.id) !== entry.value) throw new Error("readback_mismatch:" + entry.id);
+                const actual = player.getDynamicProperty(entry.id);
+                if (actual !== entry.value) throw new Error("readback_mismatch:" + entry.id);
+                if (entry.validator && !entry.validator(actual)) throw new Error("readback_validation_failed:" + entry.id);
             }
             return { status: "ok",written: entries.length };
         } catch (error) {
@@ -143,6 +201,7 @@ function getPlayerStorageBytes(player) {
 
 export {
     getPlayerStorageBytes,
+    getUtf8ByteLength,
     readJson,
     readValue,
     writeJson,
