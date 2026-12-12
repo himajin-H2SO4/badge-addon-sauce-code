@@ -1931,9 +1931,9 @@ async function showStatistics(player) {
     const distance = Math.floor(getNumberProperty(player,DISTANCE_PROPERTY));
     const placed = getNumberProperty(player,PLACE_PROPERTY);
     const badges = getOwnedBadges(player).length;
-    const bugs = getNumberProperty(player,BUG_REPORT_PROPERTY);
-    const ideas = getNumberProperty(player,IDEA_ADOPTION_PROPERTY);
-    const reports = getNumberProperty(player,APPROVED_GRIEF_REPORT_PROPERTY);
+    const bugs = getProgressNumber(player,BUG_REPORT_PROPERTY);
+    const ideas = getProgressNumber(player,IDEA_ADOPTION_PROPERTY);
+    const reports = getProgressNumber(player,APPROVED_GRIEF_REPORT_PROPERTY);
     const form = new ActionFormData()
         .title("統計")
         .body(applyJapaneseCounterSpacing(player,`現在のランク: ${rank}\n総プレイ時間: ${playHours}時間\n累計ログイン日数: ${loginDays}日\n連続ログイン: ${streak}日\n総移動距離: ${distance}m\n総ブロック設置数: ${placed}個\n総ブロック破壊数: ${getNumberProperty(player,BROKEN_PROPERTY)}個\n獲得バッジ数: ${badges}個\n\nその他\n不具合認証数: ${bugs}件\nバッジ考案採用数: ${ideas}件\n荒らし通報認証数: ${reports}件\n\n§7※計測開始日より前にログインしているプレイヤーの記録を調べることはできません。`))
