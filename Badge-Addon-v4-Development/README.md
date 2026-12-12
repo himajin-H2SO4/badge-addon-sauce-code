@@ -345,3 +345,10 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Numeric stats must be finite and nonnegative. Category JSON must contain only `placed`/`broken` groups, the seven known categories, and finite nonnegative counts. Malformed records are rejected rather than treated as empty/default data.
 - Added acceptance/rejection regression tests for valid migrated values, negative/non-numeric counters, malformed JSON, unknown categories, and invalid groups.
 - GitHub Actions run #153 for commit `e410a3e1fa12345495762cf9489358cf667a5a68` succeeded: 59 tests passed, 0 failed.
+
+### High-frequency statistics cutover cost review
+
+- The current 1-chunk record-store write uses three Dynamic Property entries (chunk, slot metadata, active pointer). With the current safety path, a write performs three snapshot reads, three writes, three readback reads, and a three-entry post-commit readback: 12 Dynamic Property calls per record update.
+- Replacing the existing per-second playtime update with one record-store write per player would therefore be approximately 612 Dynamic Property calls/second at 51 concurrent players, versus the current minimum of 102 calls/second for the existing one-read/one-write playtime path alone. This is a source-derived estimate, not a runtime benchmark.
+- Movement-distance checkpoints and block events add more calls. A naïve cutover would increase write amplification and could create avoidable tick/Realm load.
+- Therefore the four remaining high-frequency stat domains stay on their legacy runtime path until a purpose-built low-call numeric-stat persistence strategy is benchmarked. Their complete legacy values are already preserved in the migration record. Do not weaken readback/rollback or change the current persistence accuracy merely to force this cutover.
