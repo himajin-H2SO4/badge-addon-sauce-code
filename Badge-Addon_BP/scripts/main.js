@@ -1883,7 +1883,7 @@ async function showRankSelection(player) {
 }
 async function showProfilePlayerList(player) {
     const administrator = isProfileAdministrator(player);
-    const targets = world.getAllPlayers().filter(target=>isBadgeStateLoaded(target) && (target.id === player.id || administrator || getProfileVisibility(target,"profile")));
+    const targets = world.getAllPlayers().filter(isBadgeStateLoaded);
     const form = new ActionFormData().title("プロフィール").body("閲覧するプレイヤーを選択してください。");
     for (const target of targets) form.button("§0" + target.name);
     form.button("§0戻る");
