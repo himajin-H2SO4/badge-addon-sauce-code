@@ -424,7 +424,7 @@ test("competition ranking uses 1,1,3 ties and includes all players tied at rank 
         { name: "A",value: 100 },
         { name: "B",value: 100 },
         { name: "C",value: 90 },
-        ...Array.from({ length: 12 },(_,index)=>({ name: "P" + index,value: 80-index })),
+        ...Array.from({ length: 11 },(_,index)=>({ name: "P" + index,value: 80-index })),
         { name: "T15-A",value: 0 },
         { name: "T15-B",value: 0 },
         { name: "OUT",value: 0 }
