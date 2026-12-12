@@ -360,3 +360,10 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Failed movement-distance writes retain the pending distance rather than clearing it. Successful writes clear the pending amount. Player leave clears per-stat warning state.
 - This is a corruption-safety guard only; the legacy high-frequency save cadence and runtime storage path remain unchanged.
 - GitHub Actions run #155 for commit `50101839ffd81a360838cc9a4ad8e288d8ba5a90` succeeded: 59 tests passed, 0 failed; main runtime script syntax checks passed.
+
+
+### プロフィール非公開プレイヤーの一覧表示
+
+- プロフィール一覧には、プロフィール公開設定が非公開のプレイヤーも含め、読み込み済みのオンラインプレイヤーを表示する。
+- 非公開プレイヤーを選択した場合は、既存の閲覧処理で非公開メッセージを表示し、プロフィール内容は開示しない。本人および管理者の閲覧権限は従来どおり維持する。
+- 回帰テストで一覧の抽出条件が公開設定に依存しないことを確認する。
