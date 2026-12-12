@@ -193,6 +193,8 @@ function validatePlayerRecordV4(record) {
     const { stats,badges,progress,profile,integrations,violations,legacy } = record.records;
     const integrationProperties = { ...integrations };
     delete integrationProperties.legacyTags;
+    const luminote = integrationProperties.luminote;
+    delete integrationProperties.luminote;
     if (!validateStoredPropertyMap(stats) || !validateStoredPropertyMap(progress) || !validateStoredPropertyMap(profile) || !validateStoredPropertyMap(integrationProperties)) return false;
     if (!validateStringArray(badges.ownedIds) || new Set(badges.ownedIds).size !== badges.ownedIds.length) return false;
     if (!validateStringArray(badges.rankTagsAtMigration) || new Set(badges.rankTagsAtMigration).size !== badges.rankTagsAtMigration.length) return false;
