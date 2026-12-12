@@ -436,6 +436,7 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/async function showRankSelection\(player\)/);
     assert.match(main,/syncRankState\(player\)/);
     assert.match(main,/loadProfileState\(player\)/);
+    assert.match(main,/const targets = world\.getAllPlayers\(\)\.filter\(isBadgeStateLoaded\);/);
     assert.match(main,/setProfileVisibility\(player,selected\.key,nextValue\)/);
     assert.doesNotMatch(main,/function getProfileVisibility\(player,key\)/);
     assert.match(main,/loadIntegrationState\(player\)/);
