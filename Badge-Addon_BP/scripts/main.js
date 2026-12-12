@@ -612,11 +612,19 @@ async function awardBadge(player,id,notify = true) {
     }
     if (notify) {
         const badge = BADGES.find(b => b.id === id);
-        player.sendMessage(`§aバッジを獲得しました! §r${formatBadgeLabel(badge)}`);
-        playBadgeSound(player,id);
+        try {
+            player.sendMessage(`§aバッジを獲得しました! §r${formatBadgeLabel(badge)}`);
+            playBadgeSound(player,id);
+        } catch (error) {
+            console.warn(`[Badge] acquisition notification failed for ${player.name}: ${error}`);
+        }
     }
-    const currentOrder = getDisplayOrder(player);
-    saveDisplayOrder(player,currentOrder);
+    try {
+        const currentOrder = getDisplayOrder(player);
+        saveDisplayOrder(player,currentOrder);
+    } catch (error) {
+        console.warn(`[Badge] display order update failed for ${player.name}: ${error}`);
+    }
     refreshNameTag(player);
     return true;
 }
@@ -645,18 +653,18 @@ async function syncOperatorBadge(player) {
             player.getDynamicProperty(WAS_OPERATOR_PROPERTY) === true;
 
         if (isOperator) {
-            if (ownsBadge(player, FORMER_OP_BADGE_ID)) {
-                await removeBadgeOwnership(player,FORMER_OP_BADGE_ID);
+            if (ownsBadge(player,FORMER_OP_BADGE_ID)) {
+                const removed = await removeBadgeOwnership(player,FORMER_OP_BADGE_ID);
+                if (removed.status !== "ok") return;
             }
-
             await awardBadge(player,CURRENT_OP_BADGE_ID,true);
             player.setDynamicProperty(WAS_OPERATOR_PROPERTY, true);
 
         } else if (wasOperator) {
-            if (ownsBadge(player, CURRENT_OP_BADGE_ID)) {
-                await removeBadgeOwnership(player,CURRENT_OP_BADGE_ID);
+            if (ownsBadge(player,CURRENT_OP_BADGE_ID)) {
+                const removed = await removeBadgeOwnership(player,CURRENT_OP_BADGE_ID);
+                if (removed.status !== "ok") return;
             }
-
             await awardBadge(player,FORMER_OP_BADGE_ID,true);
             player.setDynamicProperty(WAS_OPERATOR_PROPERTY, false);
         }
@@ -773,11 +781,22 @@ async function revokeConditionBadge(player,id,reason) {
         return false;
     }
     if (!ownership.changed) return false;
-    appendBadgeManagementHistory(player,{type:"badge_revoked",badgeId:id,reason,admin:"system",at:Date.now()});
-    const currentOrder = getDisplayOrder(player).filter(badgeId => badgeId !== id);
-    saveDisplayOrder(player,currentOrder);
+    try {
+        appendBadgeManagementHistory(player,{type:"badge_revoked",badgeId:id,reason,admin:"system",at:Date.now()});
+    } catch (error) {
+        console.warn(`[Badge] revocation history save failed for ${player.name}: ${error}`);
+    }
+    try {
+        const currentOrder = getDisplayOrder(player).filter(badgeId => badgeId !== id);
+        saveDisplayOrder(player,currentOrder);
+    } catch (error) {
+        console.warn(`[Badge] display order update failed for ${player.name}: ${error}`);
+    }
     refreshNameTag(player);
-    player.sendMessage(`§e条件を満たさなくなったため「${BADGES.find(b => b.id === id)?.name ?? id}」バッジが解除されました。`);
+    try {
+        player.sendMessage(`§e条件を満たさなくなったため「${BADGES.find(b => b.id === id)?.name ?? id}」バッジが解除されました。`);
+    } catch {
+    }
     return true;
 }
 function checkMovementAndPlacementBadges(player) {
