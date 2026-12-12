@@ -31,6 +31,7 @@ import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
 import { addBadgeOwnership,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
 import { formatRankTag,getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "./rank-state-v4.js";
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "./profile-state-v4.js";
+import { DEFAULT_LUMINOTE_VOLUME,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
@@ -1153,6 +1154,15 @@ async function initializePlayer(player,isJoining = false) {
         }
         return false;
     }
+    const integrationLoaded = await loadIntegrationState(player);
+    if (integrationLoaded.status !== "ok") {
+        console.warn(`[Badge] integration state load failed for ${player.name}: ${integrationLoaded.reason}`);
+        try {
+            player.sendMessage("§c連携設定を読み込めませんでした。管理者に連絡してください。");
+        } catch {
+        }
+        return false;
+    }
     const loaded = await loadBadgeState(player);
     if (loaded.status !== "ok") {
         console.warn(`[Badge] badge state load failed for ${player.name}: ${loaded.reason}`);
@@ -1293,9 +1303,6 @@ async function showDiscordAuthForm(player) {
 
 
 const LUMINOTE_INSTALLED_TAG = "luminote_installed";
-const LUMINOTE_DISABLED_TAG = "luminote_music_off";
-const LUMINOTE_VOLUME_TAG_PREFIX = "luminote_volume_";
-const DEFAULT_LUMINOTE_VOLUME = 50;
 const LUMINOTE_SOUNDS = [
     "luminote.xmassong01",
     "luminote.xmassong02",
@@ -1317,31 +1324,6 @@ function hasLuminote(player) {
     }
 }
 
-function getLuminoteVolume(player) {
-    try {
-        const tag = player.getTags().find(value =>
-            value.startsWith(LUMINOTE_VOLUME_TAG_PREFIX)
-        );
-        if (!tag) return DEFAULT_LUMINOTE_VOLUME;
-        const value = Number(tag.slice(LUMINOTE_VOLUME_TAG_PREFIX.length));
-        if (!Number.isFinite(value)) return DEFAULT_LUMINOTE_VOLUME;
-        return Math.max(0, Math.min(100, Math.round(value / 10) * 10));
-    } catch {
-        return DEFAULT_LUMINOTE_VOLUME;
-    }
-}
-
-function setLuminoteVolume(player, value) {
-    const volume = Math.max(0, Math.min(100, Math.round(Number(value) / 10) * 10));
-    for (const tag of player.getTags()) {
-        if (tag.startsWith(LUMINOTE_VOLUME_TAG_PREFIX)) {
-            player.removeTag(tag);
-        }
-    }
-    player.addTag(`${LUMINOTE_VOLUME_TAG_PREFIX}${volume}`);
-    return volume;
-}
-
 async function showLuminoteVolumeSettings(player) {
     const form = new ModalFormData()
         .title("Luminote 音量設定")
@@ -1351,7 +1333,9 @@ async function showLuminoteVolumeSettings(player) {
     if (res.canceled) return showLuminoteSettings(player);
 
     try {
-        const volume = setLuminoteVolume(player, res.formValues?.[0] ?? DEFAULT_LUMINOTE_VOLUME);
+        const saved = await setLuminoteVolume(player,res.formValues?.[0] ?? DEFAULT_LUMINOTE_VOLUME);
+        if (saved.status !== "ok") throw new Error(saved.reason);
+        const volume = saved.value;
         if (volume === 0) {
             for (const soundId of LUMINOTE_SOUNDS) {
                 try {
@@ -1370,7 +1354,7 @@ async function showLuminoteVolumeSettings(player) {
 }
 
 async function showLuminoteSettings(player) {
-    const disabled = player.hasTag(LUMINOTE_DISABLED_TAG);
+    const disabled = getLuminoteMusicOff(player);
     const volume = getLuminoteVolume(player);
     const form = new ActionFormData()
         .title("Luminote 音楽設定")
@@ -1389,11 +1373,11 @@ async function showLuminoteSettings(player) {
     if (res.selection === 2) return showMainMenu(player);
 
     try {
+        const saved = await setLuminoteMusicOff(player,!disabled);
+        if (saved.status !== "ok") throw new Error(saved.reason);
         if (disabled) {
-            player.removeTag(LUMINOTE_DISABLED_TAG);
             player.sendMessage("§a[Luminote] 音楽をONにしました。次の曲から再生されます。");
         } else {
-            player.addTag(LUMINOTE_DISABLED_TAG);
             for (const soundId of LUMINOTE_SOUNDS) {
                 try {
                     player.stopSound(soundId);
@@ -2334,6 +2318,7 @@ world.afterEvents.playerLeave.subscribe(event => {
     rankSyncWarnings.delete(event.playerId);
     unloadBadgeState(event.playerId);
     unloadProfileState(event.playerId);
+    unloadIntegrationState(event.playerId);
 });
 
 system.runInterval(() => {
