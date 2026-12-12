@@ -515,25 +515,18 @@ function normalizeDisplayOrder(player, ids) {
 }
 
 function getDisplayOrder(player) {
-    const raw = player.getDynamicProperty(DISPLAY_PROPERTY);
-
-    if (typeof raw === "string") {
-        try {
+    try {
+        const raw = player.getDynamicProperty(DISPLAY_PROPERTY);
+        if (typeof raw === "string") {
             const parsed = JSON.parse(raw);
-
-            if (Array.isArray(parsed)) {
-                const normalized = normalizeDisplayOrder(player, parsed);
-
-                return normalized;
-            }
-        } catch {}
+            if (Array.isArray(parsed)) return normalizeDisplayOrder(player,parsed);
+        }
+    } catch {
     }
-
     return getDisplayableBadges(player)
-        .map(b => b.id)
-        .slice(0, MAX_DISPLAY_BADGES);
+        .map(badge => badge.id)
+        .slice(0,MAX_DISPLAY_BADGES);
 }
-
 function saveDisplayOrder(player,ids) {
     let previous;
     try {
