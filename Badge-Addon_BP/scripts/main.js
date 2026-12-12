@@ -617,11 +617,13 @@ async function updateLoginStreak(player) {
     if (!update.changed) {
         pendingLoginDayPlayers.delete(player.id);
         loginDayWarnings.delete(player.id);
+        loginDayRetryAt.delete(player.id);
         return update;
     }
     const saved = await setLoginDayState(player,update);
     if (saved.status !== "ok") {
         pendingLoginDayPlayers.set(player.id,player);
+        loginDayRetryAt.set(player.id,Date.now()+30000);
         if (!loginDayWarnings.has(player.id)) {
             console.warn(`[Badge] login-day save failed for ${player.name}: ${saved.reason}`);
             loginDayWarnings.add(player.id);
@@ -630,6 +632,7 @@ async function updateLoginStreak(player) {
     }
     pendingLoginDayPlayers.delete(player.id);
     loginDayWarnings.delete(player.id);
+    loginDayRetryAt.delete(player.id);
     if (update.streak >= 3) await awardBadge(player,"days-1");
     if (update.streak >= 5) await awardBadge(player,"days-2");
     if (update.streak >= 7) await awardBadge(player,"days-3");
@@ -641,6 +644,7 @@ async function updateLoginStreak(player) {
 
 const pendingLoginDayPlayers = new Map();
 const loginDayWarnings = new Set();
+const loginDayRetryAt = new Map();
 const previousLocations = new Map();
 const pendingDistances = new Map();
 const conditionReadWarnings = new Set();
@@ -1341,18 +1345,17 @@ async function showLuminoteSettings(player) {
 }
 
 
-const violationWarnings = new Set();
+const violationWarnings = new Map();
 
 async function checkViolationDecay(player) {
     const state = getViolationState(player);
     const today = getJSTDate();
     if (state.decayCheckDay === today) return { status: "ok",changed: false };
+    if (Date.now() < (violationWarnings.get(player.id) ?? 0)) return { status: "error",reason: "retry_throttled" };
     const saved = await updateViolationDecay(player,today,Date.now(),VIOLATION_DECAY_MS);
     if (saved.status !== "ok") {
-        if (!violationWarnings.has(player.id)) {
-            console.warn(`[Badge] violation decay save failed for ${player.name}: ${saved.reason}`);
-            violationWarnings.add(player.id);
-        }
+        if (!violationWarnings.has(player.id)) console.warn(`[Badge] violation decay save failed for ${player.name}: ${saved.reason}`);
+        violationWarnings.set(player.id,Date.now()+30000);
         return saved;
     }
     violationWarnings.delete(player.id);
@@ -2246,6 +2249,7 @@ world.afterEvents.playerLeave.subscribe(event => {
     violationWarnings.delete(event.playerId);
     pendingLoginDayPlayers.delete(event.playerId);
     loginDayWarnings.delete(event.playerId);
+    loginDayRetryAt.delete(event.playerId);
 });
 
 system.runInterval(() => {
@@ -2342,6 +2346,10 @@ system.runInterval(async() => {
         for (const player of world.getAllPlayers()) {
             if (!isBadgeStateLoaded(player)) continue;
             if (!dayChanged && !pendingLoginDayPlayers.has(player.id)) continue;
+            if (Date.now() < (loginDayRetryAt.get(player.id) ?? 0)) {
+                allSucceeded = false;
+                continue;
+            }
             try {
                 const updated = await updateLoginStreak(player);
                 if (updated.status !== "ok" && updated.reason !== "invalid_login_state") allSucceeded = false;
