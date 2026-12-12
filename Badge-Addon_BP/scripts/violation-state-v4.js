@@ -92,33 +92,8 @@ async function loadViolationState(player) {
             states.delete(player.id);
             return { status: "error",reason: "violation_summary_unavailable",detail: summaryResult };
         }
-        const summary = { ...summaryResult.value };
-        const recordCount = summary.recordCountLegacy ?? 0;
-        const records = {};
-        for (let pageIndex = 0; pageIndex < summary.recordPageCount; pageIndex++) {
-            const pageResult = readPlayerRecord(player,violationPageId(pageIndex),value => validateViolationPage(value,pageIndex));
-            if (pageResult.status !== "ok") {
-                states.delete(player.id);
-                return { status: "error",reason: "violation_page_unavailable",pageIndex,detail: pageResult };
-            }
-            for (const entry of pageResult.value.entries) {
-                const id = Number(entry.id);
-                if (id > recordCount) continue;
-                if (Object.prototype.hasOwnProperty.call(records,id)) {
-                    states.delete(player.id);
-                    return { status: "error",reason: "duplicate_violation_record",id };
-                }
-                records[id] = JSON.parse(entry.value);
-            }
-        }
-        for (let id = 1; id <= recordCount; id++) {
-            if (!Object.prototype.hasOwnProperty.call(records,id)) {
-                states.delete(player.id);
-                return { status: "error",reason: "violation_record_gap",id };
-            }
-        }
-        states.set(player.id,{ summary,records });
-        return { status: "ok",loaded: true,recordCount };
+        states.set(player.id,{ summary: { ...summaryResult.value },pages: new Map() });
+        return { status: "ok",loaded: true,recordCount: summaryResult.value.recordCountLegacy ?? 0,pageCount: summaryResult.value.recordPageCount };
     }).catch(error => {
         states.delete(player.id);
         return { status: "error",reason: "violation_state_load_failed",message: String(error?.message ?? error).slice(0,500) };
@@ -149,10 +124,59 @@ function getViolationRecordCount(player) {
     return getViolationState(player).recordCount;
 }
 
-function getViolationRecord(player,id) {
-    if (!Number.isSafeInteger(id) || id < 1 || !isViolationStateLoaded(player)) return null;
-    const value = states.get(player.id).records[id];
-    return value ? { ...value } : null;
+function readViolationPage(player,pageIndex) {
+    const state = states.get(player.id);
+    if (!state) return { status: "error",reason: "violation_state_not_loaded" };
+    if (state.pages.has(pageIndex)) return { status: "ok",value: state.pages.get(pageIndex) };
+    if (pageIndex < 0 || pageIndex >= state.summary.recordPageCount) return { status: "missing" };
+    const result = readPlayerRecord(player,violationPageId(pageIndex),value => validateViolationPage(value,pageIndex));
+    if (result.status !== "ok") return { status: "error",reason: "violation_page_read_failed",pageIndex,detail: result };
+    state.pages.set(pageIndex,result.value);
+    while (state.pages.size > 4) state.pages.delete(state.pages.keys().next().value);
+    return { status: "ok",value: result.value };
+}
+
+async function getViolationRecord(player,id) {
+    if (!Number.isSafeInteger(id) || id < 1 || !isViolationStateLoaded(player)) return { status: "error",reason: "invalid_violation_record_id" };
+    const state = states.get(player.id);
+    const count = state.summary.recordCountLegacy ?? 0;
+    if (id > count) return { status: "missing" };
+    const pageIndex = Math.floor((id - 1) / RECORDS_PER_PAGE);
+    const page = readViolationPage(player,pageIndex);
+    if (page.status !== "ok") return page;
+    const entry = page.value.entries.find(value => Number(value.id) === id);
+    if (!entry) return { status: "error",reason: "violation_record_missing",id };
+    try {
+        const record = JSON.parse(entry.value);
+        return validateViolationRecord(record,id) ? { status: "ok",record } : { status: "error",reason: "violation_record_invalid",id };
+    } catch {
+        return { status: "error",reason: "violation_record_invalid",id };
+    }
+}
+
+async function getViolationRecords(player,yieldTick = async() => {}) {
+    if (!isViolationStateLoaded(player)) return { status: "error",reason: "violation_state_not_loaded" };
+    const state = states.get(player.id);
+    const count = state.summary.recordCountLegacy ?? 0;
+    const records = [];
+    for (let pageIndex = 0; pageIndex < state.summary.recordPageCount; pageIndex++) {
+        const page = readViolationPage(player,pageIndex);
+        if (page.status !== "ok") return page;
+        for (const entry of page.value.entries) {
+            const id = Number(entry.id);
+            if (id > count) continue;
+            try {
+                const record = JSON.parse(entry.value);
+                if (!validateViolationRecord(record,id)) return { status: "error",reason: "violation_record_invalid",id };
+                records.push(record);
+            } catch {
+                return { status: "error",reason: "violation_record_invalid",id };
+            }
+        }
+        if (yieldTick && (pageIndex + 1) % 32 === 0) await yieldTick();
+    }
+    if (records.length !== count) return { status: "error",reason: "violation_record_count_mismatch",expected: count,actual: records.length };
+    return { status: "ok",records };
 }
 
 async function persistSummary(player,current,patch,newRecord) {
@@ -162,12 +186,14 @@ async function persistSummary(player,current,patch,newRecord) {
         nextCount++;
         const pageIndex = Math.floor((nextCount - 1) / RECORDS_PER_PAGE);
         const firstId = pageIndex * RECORDS_PER_PAGE + 1;
-        const pageEntries = [];
-        for (let id = firstId; id < nextCount; id++) {
-            const existing = records[id];
-            if (!existing) return { status: "error",reason: "violation_record_gap",id };
-            pageEntries.push({ id: String(id),value: JSON.stringify(existing) });
+        let existingPage = { schema: VIOLATION_PAGE_SCHEMA,pageIndex,entries: [] };
+        if (pageIndex < current.summary.recordPageCount) {
+            const pageResult = readViolationPage(player,pageIndex);
+            if (pageResult.status !== "ok") return { status: "error",reason: "violation_page_read_failed",pageIndex,detail: pageResult };
+            existingPage = pageResult.value;
         }
+        const pageEntries = existingPage.entries.filter(entry => Number(entry.id) >= firstId && Number(entry.id) < nextCount);
+        if (pageEntries.length !== nextCount - firstId) return { status: "error",reason: "violation_record_gap",pageIndex };
         const record = {
             id: nextCount,
             timestamp: newRecord.timestamp,
@@ -182,7 +208,8 @@ async function persistSummary(player,current,patch,newRecord) {
         const page = { schema: VIOLATION_PAGE_SCHEMA,pageIndex,entries: pageEntries };
         const pageWrite = await writePlayerRecord(player,violationPageId(pageIndex),page,value => validateViolationPage(value,pageIndex));
         if (pageWrite.status !== "ok") return { status: "error",reason: "violation_page_write_failed",detail: pageWrite };
-        records = { ...records,[nextCount]: record };
+        current.pages.set(pageIndex,page);
+        while (current.pages.size > 4) current.pages.delete(current.pages.keys().next().value);
     }
     const nextSummary = {
         ...current.summary,
@@ -195,7 +222,7 @@ async function persistSummary(player,current,patch,newRecord) {
     if (summaryWrite.status !== "ok") return { status: "error",reason: "violation_summary_write_failed",detail: summaryWrite };
     const verified = readPlayerRecord(player,"violations",validateViolationSummary);
     if (verified.status !== "ok") return { status: "error",reason: "violation_summary_verification_failed",detail: verified };
-    states.set(player.id,{ summary: { ...verified.value },records });
+    states.set(player.id,{ summary: { ...verified.value },pages: current.pages });
     return { status: "ok",record: newRecord ? { ...records[nextCount] } : null };
 }
 
@@ -279,6 +306,7 @@ export {
     getViolationPoints,
     getViolationRecord,
     getViolationRecordCount,
+    getViolationRecords,
     getViolationState,
     isViolationStateLoaded,
     loadViolationState,
