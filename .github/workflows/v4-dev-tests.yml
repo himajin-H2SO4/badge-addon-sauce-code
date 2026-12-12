@@ -1,0 +1,26 @@
+name: Badge Add-on v4 development tests
+
+on:
+  push:
+    branches:
+      - rebuild/v4.0.0-dev
+    paths:
+      - "Badge-Addon_BP/scripts/storage-v4.js"
+      - "Badge-Addon_BP/scripts/player-record-v4.js"
+      - "Badge-Addon_BP/scripts/record-codec-v4.js"
+      - "Badge-Addon-v4-Development/package.json"
+      - "Badge-Addon-v4-Development/tests/**"
+      - ".github/workflows/v4-dev-tests.yml"
+  workflow_dispatch:
+
+jobs:
+  node-regression-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run regression tests
+        working-directory: Badge-Addon-v4-Development
+        run: npm test
