@@ -637,6 +637,25 @@ async function syncOperatorBadge(player) {
     }
 }
 
+function flushPlaytimeState(player,state,force = false) {
+    if (!state || state.pendingSeconds === 0) return true;
+    if (!force && !isPlaytimeFlushReady(state,Date.now())) return false;
+    const totalSeconds = state.savedSeconds + state.pendingSeconds;
+    try {
+        player.setDynamicProperty(PLAYTIME_PROPERTY,totalSeconds);
+        const verified = player.getDynamicProperty(PLAYTIME_PROPERTY);
+        if (verified !== totalSeconds) throw new Error("playtime_readback_mismatch");
+        const committed = commitPlaytimeState(state,totalSeconds);
+        if (committed.status !== "ok") throw new Error(committed.reason);
+        clearStatisticWarning(player,PLAYTIME_PROPERTY);
+        return true;
+    } catch (error) {
+        deferPlaytimeFlush(state,Date.now());
+        warnStatisticFailure(player,PLAYTIME_PROPERTY,String(error?.message ?? error));
+        return false;
+    }
+}
+
 function updatePlaytime(player) {
     let state = playtimeStates.get(player.id);
     if (!state) {
@@ -657,20 +676,7 @@ function updatePlaytime(player) {
         warnStatisticFailure(player,PLAYTIME_PROPERTY,advanced.reason);
         return;
     }
-    if (isPlaytimeFlushReady(state,Date.now())) {
-        try {
-            player.setDynamicProperty(PLAYTIME_PROPERTY,advanced.totalSeconds);
-            const verified = player.getDynamicProperty(PLAYTIME_PROPERTY);
-            if (verified !== advanced.totalSeconds) throw new Error("playtime_readback_mismatch");
-            const committed = commitPlaytimeState(state,advanced.totalSeconds);
-            if (committed.status !== "ok") throw new Error(committed.reason);
-            clearStatisticWarning(player,PLAYTIME_PROPERTY);
-        } catch (error) {
-            deferPlaytimeFlush(state,Date.now());
-            warnStatisticFailure(player,PLAYTIME_PROPERTY,String(error?.message ?? error));
-            return;
-        }
-    }
+    if (isPlaytimeFlushReady(state,Date.now()) && !flushPlaytimeState(player,state)) return;
     const seconds = state.savedSeconds;
     if (seconds >= 5 * 60 * 60) awardBadge(player, "play-1");
     if (seconds >= 10 * 60 * 60) awardBadge(player, "play-2");
@@ -2351,6 +2357,12 @@ world.afterEvents.playerSpawn.subscribe(event => {
             console.warn(`[Badge] player initialization failed for ${event.player.name}: ${error}`);
         });
     });
+});
+
+world.beforeEvents.playerLeave.subscribe(event => {
+    const player = event.player;
+    const state = playtimeStates.get(player.id);
+    if (state && state.pendingSeconds > 0) flushPlaytimeState(player,state,true);
 });
 
 world.afterEvents.playerLeave.subscribe(event => {
