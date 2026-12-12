@@ -1,8 +1,8 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Badge Add-on v4.0.0 β.3 BP",
-    "description": "Badge Add-on v4.0.0 beta.3\n作者:H2SO49328 Discord: himajin.net",
+    "name": "Badge Add-on v4.0.0 BP",
+    "description": "Badge Add-on v4.0.0\n作者:H2SO49328 Discord: himajin.net",
     "uuid": "c6b9bd43-0784-4657-9515-318ed84c777c",
     "version": [4,0,0],
     "min_engine_version": [1,21,0]
