@@ -508,7 +508,7 @@ test("player record validator rejects invalid migrated domain values",() => {
     mismatchedDisplayOrder.records.badges.displayOrderLegacyRaw = "[\"different\"]";
     assert.equal(validatePlayerRecordV4(mismatchedDisplayOrder),false);
     const gap = structuredClone(record);
-    gap.records.violations.recordCountLegacy = 2;
+    delete gap.records.violations.records["1"];
     gap.records.violations.records["2"] = "{\"id\":2,\"timestamp\":2,\"action\":\"test\",\"delta\":1,\"description\":\"fixture\",\"admin\":\"tester\",\"relatedId\":0}";
     assert.equal(validatePlayerRecordV4(gap),false);
 });
