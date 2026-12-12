@@ -31,6 +31,7 @@ import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
 import { addBadgeOwnership,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
+const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
 
 
 const DISPLAY_PROPERTY = "badge:display_order_v1";
@@ -1057,7 +1058,7 @@ function checkAllBadgeConditions(player) {
 }
 
 async function initializePlayer(player,isJoining = false) {
-    const migration = await runLegacyMigrationV4(player,BADGES.map(badge => badge.id));
+    const migration = await runLegacyMigrationV4(player,BADGES.map(badge => badge.id),yieldMigrationTick);
     if (migration.status !== "ok") {
         console.warn(`[Badge] migration blocked for ${player.name}: ${migration.reason}`);
         try {
