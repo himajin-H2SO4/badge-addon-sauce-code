@@ -691,6 +691,7 @@ test("progress adapter reconciles legacy events once and persists arrays and cou
     assert.equal(reloaded.status,"ok");
     assert.deepEqual(getProgressArray(player,"badge:bread_collection"),["neta:pan_002","neta:pan_001","neta:pan_003"]);
     assert.equal(getProgressNumber(player,"badge:approved_bug_reports"),3);
+    await unloadProgressState(player.id);
 });
 
 test("progress adapter does not reapply stale legacy counters after a v4 adjustment",async() => {
@@ -704,10 +705,12 @@ test("progress adapter does not reapply stale legacy counters after a v4 adjustm
     await unloadProgressState(player.id);
     assert.equal((await loadProgressState(player)).status,"ok");
     assert.equal(getProgressNumber(player,"badge:idea_adoptions"),1);
+    await unloadProgressState(player.id);
 });
 
 test("progress events during migration use legacy storage and are merged on first load",async() => {
     const player = new MockPlayer();
+    player.id = "migration-progress-player";
     const legacy = await updateProgressArray(player,"badge:xmas_bread_collection",values => {
         values.push("xmas:xmas_01");
         return values;
@@ -717,10 +720,12 @@ test("progress events during migration use legacy storage and are merged on firs
     await writePlayerRecord(player,"progress",{});
     assert.equal((await loadProgressState(player)).status,"ok");
     assert.deepEqual(getProgressArray(player,"badge:xmas_bread_collection"),["xmas:xmas_01"]);
+    await unloadProgressState(player.id);
 });
 
 test("progress updates arriving during adapter loading wait and persist after the one-time merge",async() => {
     const player = new MockPlayer();
+    player.id = "loading-progress-player";
     await writePlayerRecord(player,"progress",{});
     const loading = loadProgressState(player);
     const update = updateProgressArray(player,"badge:bread_collection",values => {
@@ -731,10 +736,12 @@ test("progress updates arriving during adapter loading wait and persist after th
     assert.equal(loaded.status,"ok");
     assert.equal(saved.status,"ok");
     assert.deepEqual(getProgressArray(player,"badge:bread_collection"),["neta:pan_010"]);
+    await unloadProgressState(player.id);
 });
 
 test("progress adapter rejects malformed legacy progress without overwriting it",async() => {
     const player = new MockPlayer();
+    player.id = "malformed-progress-player";
     await writePlayerRecord(player,"progress",{"badge:bread_collection":"not-json"});
     const loaded = await loadProgressState(player);
     assert.equal(loaded.status,"error");
