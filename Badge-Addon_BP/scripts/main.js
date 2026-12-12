@@ -2359,12 +2359,6 @@ world.afterEvents.playerSpawn.subscribe(event => {
     });
 });
 
-world.beforeEvents.playerLeave.subscribe(event => {
-    const player = event.player;
-    const state = playtimeStates.get(player.id);
-    if (state && state.pendingSeconds > 0) flushPlaytimeState(player,state,true);
-});
-
 world.afterEvents.playerLeave.subscribe(event => {
     const playtimeState = playtimeStates.get(event.playerId);
     if (playtimeState && playtimeState.pendingSeconds === 0) playtimeStates.delete(event.playerId);
