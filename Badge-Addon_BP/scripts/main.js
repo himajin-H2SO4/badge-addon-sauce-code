@@ -1078,7 +1078,7 @@ async function initializePlayer(player,isJoining = false) {
     }
     checkViolationDecay(player);
     if (BETA_PLAYER_IDS.includes(player.id)) {
-        awardBadge(player,"beta",true);
+        await awardBadge(player,"beta",true);
     }
     await syncOperatorBadge(player);
     if (isJoining) {
