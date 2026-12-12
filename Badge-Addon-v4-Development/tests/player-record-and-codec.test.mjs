@@ -55,6 +55,9 @@ test("player record groups known legacy values and retains unknown values",() =>
     assert.deepEqual(record.records.legacy.unclassifiedProperties["custom:future_property"],{x:1,y:2,z:3});
     assert.deepEqual(record.records.legacy.unclassifiedTags,["future_tag"]);
     assert.deepEqual(record.records.badges.rankTagsAtMigration,["rank_gold"]);
+    assert.deepEqual(record.records.badges.rankState.normalOrder,["rank_gold"]);
+    assert.equal(record.records.badges.rankState.selectedNormal,"rank_gold");
+    assert.equal(record.records.badges.rankState.displayEnabled,true);
     assert.deepEqual(record.records.legacy.permissionTags,["badge_admin"]);
     assert.deepEqual(record.records.legacy.underscoreTags,["badge_legacy"]);
     assert.equal(payload.legacyProperties["badge:playtime_seconds"],120);
