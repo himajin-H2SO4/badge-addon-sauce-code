@@ -582,17 +582,18 @@ function restoreManualBackup(admin,backupId) {
     } catch {
         return {success:false,reason:"invalid"};
     }
-    if (!Array.isArray(playerIds) || playerIds.some(id => typeof id !== "string")) return {success:false,reason:"invalid"};
+    if (!Array.isArray(playerIds) || playerIds.some(id => typeof id !== "string") || new Set(playerIds).size !== playerIds.length) return {success:false,reason:"invalid"};
+    const snapshots = [];
+    for (const playerId of playerIds) {
+        const snapshot = readManualBackupPlayer(backupId,playerId);
+        if (!snapshot) return {success:false,reason:"corrupt",restored:0,queued:0,failed:playerIds.length};
+        snapshots.push({playerId,snapshot});
+    }
     const onlinePlayers = new Map(world.getAllPlayers().map(player => [player.id,player]));
     let restored = 0;
     let queued = 0;
     let failed = 0;
-    for (const playerId of playerIds) {
-        const snapshot = readManualBackupPlayer(backupId,playerId);
-        if (!snapshot) {
-            failed++;
-            continue;
-        }
+    for (const {playerId,snapshot} of snapshots) {
         const player = onlinePlayers.get(playerId);
         if (player) {
             if (restorePlayerSnapshot(player,snapshot)) restored++;
