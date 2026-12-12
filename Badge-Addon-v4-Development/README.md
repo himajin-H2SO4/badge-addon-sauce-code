@@ -84,3 +84,11 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - At 51 online players, playtime alone implies at least 102 Dynamic Property get/set calls per second. This is a source-derived call count, not a performance measurement.
 - Defines solo/10/25/51-player scenarios, 300 sequential distinct accounts for directory growth, representative gameplay mix, profiler and storage metrics, fault-injection tests, and a playtime checkpoint experiment that makes the data-loss tradeoff explicit.
 - No Bedrock or Realm benchmark has been run. No storage layout or checkpoint interval has been finalized.
+
+### Storage layer validation hardening
+
+- Updated `scripts/storage-v4.js` to enforce the documented 32,767-byte UTF-8 string-value limit before writes and flag oversized existing values during reads.
+- Added UTF-8 byte counting without depending on TextEncoder availability in the Script API runtime.
+- `writeJson` now validates the serialized/readback JSON value with the same schema validator, not only the original in-memory object.
+- `writeTransaction` now supports per-entry validators, validates string sizes before queuing, and checks both readback equality and schema validation. It remains best-effort rollback, not an atomic engine transaction.
+- Ran 11 Node.js mock test groups covering UTF-8 boundaries, JSON validation, transaction success/rollback, duplicate IDs, serialized concurrent writes, and failed-write restoration. These tests do not replace Bedrock/Realm runtime testing.
