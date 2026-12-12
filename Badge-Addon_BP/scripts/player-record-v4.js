@@ -190,7 +190,9 @@ function validatePlayerRecordV4(record) {
     const groups = ["stats","badges","progress","profile","integrations","violations","legacy"];
     if (groups.some(group => !isObject(record.records[group]))) return false;
     const { stats,badges,progress,profile,integrations,violations,legacy } = record.records;
-    if (!validatePropertyMap(stats) || !validatePropertyMap(progress) || !validatePropertyMap(profile) || !validatePropertyMap(integrations)) return false;
+    const integrationProperties = { ...integrations };
+    delete integrationProperties.legacyTags;
+    if (!validatePropertyMap(stats) || !validatePropertyMap(progress) || !validatePropertyMap(profile) || !validatePropertyMap(integrationProperties)) return false;
     if (!validateStringArray(badges.ownedIds) || new Set(badges.ownedIds).size !== badges.ownedIds.length) return false;
     if (!validateStringArray(badges.rankTagsAtMigration) || new Set(badges.rankTagsAtMigration).size !== badges.rankTagsAtMigration.length) return false;
     if (badges.rankTagsAtMigration.some(tag => !tag.startsWith("rank_"))) return false;
@@ -229,7 +231,7 @@ function validatePlayerRecordV4(record) {
     } else if (Object.keys(violations.records).length > 0) {
         return false;
     }
-    if (violations.recordPageCount !== undefined && (!Number.isInteger(violations.recordPageCount) || violations.recordPageCount < 0)) return false;
+    if (violations.recordPageCount !== undefined && violations.recordPageCount !== null && (!Number.isInteger(violations.recordPageCount) || violations.recordPageCount < 0)) return false;
     for (const key of ["underscoreTags","unknownBadgeTags","permissionTags","unclassifiedTags"]) {
         if (!validateStringArray(legacy[key])) return false;
     }
