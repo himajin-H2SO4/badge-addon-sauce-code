@@ -1,5 +1,7 @@
 import { readPlayerRecord,writePlayerRecord } from "./record-store-v4.js";
 
+const PROGRESS_ADAPTER_VERSION = 1;
+
 const ARRAY_PROPERTIES = new Set([
     "badge:bread_collection",
     "badge:unhealthy_bread_collection_v1",
@@ -30,6 +32,7 @@ function isStringArrayProperty(value) {
 
 function validateProgressRecord(record) {
     if (!isObject(record)) return false;
+    if (record._v4ProgressAdapter !== undefined && record._v4ProgressAdapter !== PROGRESS_ADAPTER_VERSION) return false;
     for (const property of ARRAY_PROPERTIES) {
         if (Object.prototype.hasOwnProperty.call(record,property) && !isStringArrayProperty(record[property])) return false;
     }
@@ -96,9 +99,10 @@ function loadProgressState(player) {
             progressStates.delete(player.id);
             return { status: "error",reason: "progress_record_unavailable",detail: result };
         }
-        const merged = mergeLegacyProgress(result.value,player);
-        let value = merged.value;
-        if (merged.changed) {
+        const needsUpgrade = result.value._v4ProgressAdapter !== PROGRESS_ADAPTER_VERSION;
+        const merged = needsUpgrade ? mergeLegacyProgress(result.value,player) : { value: { ...result.value },changed: false };
+        let value = { ...merged.value,_v4ProgressAdapter: PROGRESS_ADAPTER_VERSION };
+        if (needsUpgrade) {
             const written = await writePlayerRecord(player,"progress",value,validateProgressRecord);
             if (written.status !== "ok") {
                 progressStates.delete(player.id);
@@ -112,7 +116,7 @@ function loadProgressState(player) {
             value = verified.value;
         }
         progressStates.set(player.id,{ ...value });
-        return { status: "ok",mergedLegacyChanges: merged.changed };
+        return { status: "ok",mergedLegacyChanges: merged.changed,upgraded: needsUpgrade };
     }).catch(error => {
         progressStates.delete(player.id);
         return { status: "error",reason: "progress_state_load_failed",message: String(error?.message ?? error).slice(0,500) };
