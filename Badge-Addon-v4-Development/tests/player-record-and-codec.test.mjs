@@ -381,3 +381,19 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.doesNotMatch(main,/target\.removeTag\(tag\)/);
     assert.doesNotMatch(main,/setDynamicProperty\("badge:rank_display"/);
 });
+
+test("migration queue serializes players and yields between migrations",async() => {
+    const firstPlayer = new MockLegacyPlayer();
+    const secondPlayer = new MockLegacyPlayer();
+    secondPlayer.id = "second-legacy-fixture-player";
+    let yieldedTicks = 0;
+    const yieldTick = async() => {
+        yieldedTicks++;
+    };
+    const results = await Promise.all([
+        runLegacyMigrationV4(firstPlayer,["alpha"],yieldTick),
+        runLegacyMigrationV4(secondPlayer,["alpha"],yieldTick)
+    ]);
+    assert.equal(results.every(result => result.status === "ok"),true);
+    assert.ok(yieldedTicks >= 2);
+});
