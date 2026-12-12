@@ -584,7 +584,7 @@ function restoreManualBackup(admin,backupId) {
     } catch {
         return {success:false,reason:"invalid",restored:0,queued:0,failed:0};
     }
-    if (!Array.isArray(playerIds) || playerIds.some(id => typeof id !== "string") || new Set(playerIds).size !== playerIds.length) {
+    if (!Array.isArray(playerIds) || playerIds.some(id => typeof id !== "string") || new Set(playerIds).size !== playerIds.length || backupMetadata.playerCount !== playerIds.length) {
         return {success:false,reason:"invalid",restored:0,queued:0,failed:0};
     }
 
