@@ -5,9 +5,9 @@ on:
     branches:
       - rebuild/v4.0.0-dev
     paths:
-      - "Badge-Addon_BP/scripts/storage-v4.js"
-      - "Badge-Addon_BP/scripts/player-record-v4.js"
-      - "Badge-Addon_BP/scripts/record-codec-v4.js"
+      - "Badge-Addon_BP/scripts/**"
+      - "Badge-Addon_BP/manifest.json"
+      - "Badge-Addon_RP/manifest.json"
       - "Badge-Addon-v4-Development/package.json"
       - "Badge-Addon-v4-Development/tests/**"
       - ".github/workflows/v4-dev-tests.yml"
