@@ -42,7 +42,12 @@ const STATS_PUBLIC_PROPERTY = "badge:stats_public_v1";
 const FIRST_JOIN_PROPERTY = "badge:first_join_v1";
 const PLAYER_SNAPSHOT_META_PREFIX = "badge:player_snapshot_meta:";
 const PLAYER_SNAPSHOT_CHUNK_PREFIX = "badge:player_snapshot_chunk:";
+const PLAYER_REGISTRY_PREFIX = "badge:player_registry:";
+const MANUAL_BACKUP_INDEX_PROPERTY = "badge:manual_backup_index_v1";
+const MANUAL_BACKUP_PREFIX = "badge:manual_backup_v1:";
+const PENDING_RESTORE_PREFIX = "badge:pending_restore_v1:";
 const SNAPSHOT_CHUNK_BYTES = 30000;
+const MAX_MANUAL_BACKUPS = 5;
 const WAS_OPERATOR_PROPERTY = "badge:was_operator_v1";
 
 const PLAYTIME_PROPERTY = "badge:playtime_seconds";
@@ -173,6 +178,40 @@ function splitUtf8String(value,maxBytes) {
     return chunks;
 }
 
+function isManagedPlayerTag(tag) {
+    return tag.startsWith("rank_")
+        || /^stamp_\d+$/.test(tag)
+        || /^secret_cmd_\d+$/.test(tag)
+        || tag.startsWith("cevent_")
+        || tag.startsWith(LUMINOTE_VOLUME_TAG_PREFIX)
+        || tag === LUMINOTE_DISABLED_TAG;
+}
+
+function registerPlayerRecord(player) {
+    const firstJoin = player.getDynamicProperty(FIRST_JOIN_PROPERTY);
+    const record = {
+        playerId:player.id,
+        playerName:player.name,
+        firstJoin:typeof firstJoin === "number" ? firstJoin : Date.now(),
+        lastSeen:Date.now()
+    };
+    world.setDynamicProperty(`${PLAYER_REGISTRY_PREFIX}${player.id}`,JSON.stringify(record));
+}
+
+function getPlayerRegistry() {
+    const records = [];
+    for (const id of world.getDynamicPropertyIds()) {
+        if (!id.startsWith(PLAYER_REGISTRY_PREFIX)) continue;
+        const raw = world.getDynamicProperty(id);
+        if (typeof raw !== "string") continue;
+        try {
+            const record = JSON.parse(raw);
+            if (typeof record.playerId === "string" && typeof record.playerName === "string") records.push(record);
+        } catch {}
+    }
+    return records;
+}
+
 function capturePlayerSnapshot(player) {
     const properties = {};
     for (const propertyId of player.getDynamicPropertyIds()) {
@@ -185,6 +224,7 @@ function capturePlayerSnapshot(player) {
         playerName:player.name,
         capturedAt:Date.now(),
         rankTags:player.getTags().filter(tag => tag.startsWith("rank_")),
+        managedTags:player.getTags().filter(tag => isManagedPlayerTag(tag)),
         properties
     };
 }
@@ -1291,6 +1331,7 @@ function initializePlayer(player, isJoining = false) {
     if (typeof player.getDynamicProperty(STATS_PUBLIC_PROPERTY) !== "boolean") {
         player.setDynamicProperty(STATS_PUBLIC_PROPERTY, true);
     }
+    registerPlayerRecord(player);
     checkViolationDecay(player);
 
     if (BETA_PLAYER_IDS.includes(player.id)) {
