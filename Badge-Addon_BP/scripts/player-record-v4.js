@@ -96,16 +96,17 @@ function buildPlayerRecordV4(payload) {
     if (!validateMigrationPayload(payload)) {
         return { status: "error",reason: "invalid_migration_payload" };
     }
+    const rankTags = [...new Set(payload.rankOwnershipTags)];
     const records = {
         stats: {},
         badges: {
             ownedIds: [...new Set(payload.badgeOwnership)],
-            rankTagsAtMigration: [...new Set(payload.rankOwnershipTags)],
+            rankTagsAtMigration: rankTags,
             rankState: {
-                normalOrder: payload.rankOwnershipTags.filter(tag => !tag.endsWith("_locked")),
-                lockedOrder: payload.rankOwnershipTags.filter(tag => tag.endsWith("_locked")),
-                selectedNormal: payload.rankOwnershipTags.find(tag => !tag.endsWith("_locked")) ?? null,
-                selectedLocked: payload.rankOwnershipTags.find(tag => tag.endsWith("_locked")) ?? null,
+                normalOrder: rankTags.filter(tag => !tag.endsWith("_locked")),
+                lockedOrder: rankTags.filter(tag => tag.endsWith("_locked")),
+                selectedNormal: rankTags.find(tag => !tag.endsWith("_locked")) ?? null,
+                selectedLocked: rankTags.find(tag => tag.endsWith("_locked")) ?? null,
                 displayEnabled: true
             },
             displayOrderLegacy: null,
