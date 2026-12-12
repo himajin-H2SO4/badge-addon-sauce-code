@@ -15,6 +15,7 @@ const NUMBER_PROPERTIES = new Set([
 
 const progressStates = new Map();
 const progressQueues = new Map();
+const progressLoading = new Map();
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function isStringArrayProperty(value) {
@@ -48,17 +49,78 @@ function enqueueProgressUpdate(player,task) {
     });
 }
 
-async function loadProgressState(player) {
-    if (!player || typeof player.id !== "string" || player.id.length === 0) return { status: "error",reason: "invalid_player" };
-    const pending = progressQueues.get(player.id);
-    if (pending) await pending.catch(() => undefined);
-    const result = readPlayerRecord(player,"progress",validateProgressRecord);
-    if (result.status !== "ok") {
-        progressStates.delete(player.id);
-        return { status: "error",reason: "progress_record_unavailable",detail: result };
+function readLegacyProgressValue(player,property) {
+    try {
+        return { status: "ok",value: player.getDynamicProperty(property) };
+    } catch (error) {
+        return { status: "error",reason: "legacy_progress_read_failed",message: String(error?.message ?? error).slice(0,500) };
     }
-    progressStates.set(player.id,{ ...result.value });
-    return { status: "ok" };
+}
+
+function mergeLegacyProgress(record,player) {
+    const merged = { ...record };
+    let changed = false;
+    for (const property of ARRAY_PROPERTIES) {
+        const legacy = readLegacyProgressValue(player,property);
+        if (legacy.status !== "ok" || typeof legacy.value !== "string") continue;
+        if (!isStringArrayProperty(legacy.value)) continue;
+        let current = [];
+        if (typeof merged[property] === "string" && isStringArrayProperty(merged[property])) current = JSON.parse(merged[property]);
+        const combined = [...new Set([...current,...JSON.parse(legacy.value)])];
+        if (JSON.stringify(combined) !== JSON.stringify(current) || merged[property] === undefined) {
+            merged[property] = JSON.stringify(combined);
+            changed = true;
+        }
+    }
+    for (const property of NUMBER_PROPERTIES) {
+        const legacy = readLegacyProgressValue(player,property);
+        if (legacy.status !== "ok" || typeof legacy.value !== "number" || !Number.isFinite(legacy.value) || legacy.value < 0) continue;
+        const current = typeof merged[property] === "number" && Number.isFinite(merged[property]) && merged[property] >= 0 ? merged[property] : 0;
+        if (legacy.value > current || merged[property] === undefined) {
+            merged[property] = legacy.value;
+            changed = true;
+        }
+    }
+    return { value: merged,changed };
+}
+
+function loadProgressState(player) {
+    if (!player || typeof player.id !== "string" || player.id.length === 0) return Promise.resolve({ status: "error",reason: "invalid_player" });
+    const existingLoad = progressLoading.get(player.id);
+    if (existingLoad) return existingLoad;
+    const pending = Promise.resolve().then(async() => {
+        const pendingUpdate = progressQueues.get(player.id);
+        if (pendingUpdate) await pendingUpdate.catch(() => undefined);
+        const result = readPlayerRecord(player,"progress",validateProgressRecord);
+        if (result.status !== "ok") {
+            progressStates.delete(player.id);
+            return { status: "error",reason: "progress_record_unavailable",detail: result };
+        }
+        const merged = mergeLegacyProgress(result.value,player);
+        let value = merged.value;
+        if (merged.changed) {
+            const written = await writePlayerRecord(player,"progress",value,validateProgressRecord);
+            if (written.status !== "ok") {
+                progressStates.delete(player.id);
+                return { status: "error",reason: "legacy_progress_merge_failed",detail: written };
+            }
+            const verified = readPlayerRecord(player,"progress",validateProgressRecord);
+            if (verified.status !== "ok") {
+                progressStates.delete(player.id);
+                return { status: "error",reason: "legacy_progress_merge_verification_failed",detail: verified };
+            }
+            value = verified.value;
+        }
+        progressStates.set(player.id,{ ...value });
+        return { status: "ok",mergedLegacyChanges: merged.changed };
+    }).catch(error => {
+        progressStates.delete(player.id);
+        return { status: "error",reason: "progress_state_load_failed",message: String(error?.message ?? error).slice(0,500) };
+    });
+    progressLoading.set(player.id,pending);
+    return pending.finally(() => {
+        if (progressLoading.get(player.id) === pending) progressLoading.delete(player.id);
+    });
 }
 
 function isProgressStateLoaded(player) {
@@ -92,10 +154,57 @@ async function persistProgressRecord(player,next) {
     return { status: "ok",value: { ...verified.value } };
 }
 
+function updateLegacyProgressArray(player,property,mutator) {
+    const legacy = readLegacyProgressValue(player,property);
+    if (legacy.status !== "ok") return { status: "error",reason: legacy.reason,message: legacy.message };
+    let previous = [];
+    if (typeof legacy.value === "string") {
+        if (!isStringArrayProperty(legacy.value)) return { status: "error",reason: "legacy_progress_array_invalid" };
+        previous = JSON.parse(legacy.value);
+    } else if (legacy.value !== undefined) {
+        return { status: "error",reason: "legacy_progress_array_type_mismatch" };
+    }
+    const next = [...previous];
+    let result;
+    try {
+        result = mutator(next);
+    } catch (error) {
+        return { status: "error",reason: "progress_mutator_failed",message: String(error?.message ?? error).slice(0,500) };
+    }
+    const normalized = [...new Set(Array.isArray(result) ? result : next)];
+    if (normalized.some(item => typeof item !== "string")) return { status: "error",reason: "invalid_progress_array_value" };
+    if (JSON.stringify(normalized) === JSON.stringify(previous)) return { status: "ok",changed: false,value: normalized,legacy: true };
+    const serialized = JSON.stringify(normalized);
+    try {
+        player.setDynamicProperty(property,serialized);
+        if (player.getDynamicProperty(property) !== serialized) return { status: "error",reason: "legacy_progress_write_verification_failed" };
+        return { status: "ok",changed: true,value: normalized,legacy: true };
+    } catch (error) {
+        return { status: "error",reason: "legacy_progress_write_failed",message: String(error?.message ?? error).slice(0,500) };
+    }
+}
+
+function updateLegacyProgressNumber(player,property,delta) {
+    const legacy = readLegacyProgressValue(player,property);
+    if (legacy.status !== "ok") return { status: "error",reason: legacy.reason,message: legacy.message };
+    const before = typeof legacy.value === "number" && Number.isFinite(legacy.value) && legacy.value >= 0 ? legacy.value : 0;
+    const after = before + delta;
+    if (!Number.isSafeInteger(after) || after < 0) return { status: "error",reason: "legacy_progress_number_out_of_range",before,delta };
+    try {
+        player.setDynamicProperty(property,after);
+        if (player.getDynamicProperty(property) !== after) return { status: "error",reason: "legacy_progress_write_verification_failed" };
+        return { status: "ok",changed: true,before,after,legacy: true };
+    } catch (error) {
+        return { status: "error",reason: "legacy_progress_write_failed",message: String(error?.message ?? error).slice(0,500) };
+    }
+}
+
 function updateProgressArray(player,property,mutator) {
     if (!ARRAY_PROPERTIES.has(property)) return Promise.resolve({ status: "error",reason: "invalid_progress_array_property" });
-    if (!isProgressStateLoaded(player)) return Promise.resolve({ status: "error",reason: "progress_state_not_loaded" });
     if (typeof mutator !== "function") return Promise.resolve({ status: "error",reason: "invalid_progress_mutator" });
+    const loading = progressLoading.get(player.id);
+    if (loading) return loading.then(() => updateProgressArray(player,property,mutator));
+    if (!isProgressStateLoaded(player)) return Promise.resolve(updateLegacyProgressArray(player,property,mutator));
     return enqueueProgressUpdate(player,async() => {
         const current = progressStates.get(player.id);
         if (!current) return { status: "error",reason: "progress_state_not_loaded" };
@@ -132,7 +241,9 @@ function updateProgressArray(player,property,mutator) {
 function adjustProgressNumber(player,property,delta) {
     if (!NUMBER_PROPERTIES.has(property)) return Promise.resolve({ status: "error",reason: "invalid_progress_number_property" });
     if (!Number.isSafeInteger(delta) || delta === 0) return Promise.resolve({ status: "error",reason: "invalid_progress_delta" });
-    if (!isProgressStateLoaded(player)) return Promise.resolve({ status: "error",reason: "progress_state_not_loaded" });
+    const loading = progressLoading.get(player.id);
+    if (loading) return loading.then(() => adjustProgressNumber(player,property,delta));
+    if (!isProgressStateLoaded(player)) return Promise.resolve(updateLegacyProgressNumber(player,property,delta));
     return enqueueProgressUpdate(player,async() => {
         const current = progressStates.get(player.id);
         if (!current) return { status: "error",reason: "progress_state_not_loaded" };
@@ -158,11 +269,8 @@ function incrementProgressNumber(player,property) {
 function unloadProgressState(playerId) {
     if (typeof playerId !== "string" || playerId.length === 0) return Promise.resolve();
     const pending = progressQueues.get(playerId);
-    if (!pending) {
-        progressStates.delete(playerId);
-        return Promise.resolve();
-    }
-    return pending.catch(() => undefined).then(() => {
+    const loading = progressLoading.get(playerId);
+    return Promise.all([pending?.catch(() => undefined),loading?.catch(() => undefined)]).then(() => {
         progressStates.delete(playerId);
     });
 }
