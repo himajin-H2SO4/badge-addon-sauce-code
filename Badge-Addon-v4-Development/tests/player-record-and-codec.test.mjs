@@ -640,7 +640,7 @@ test("Discord linkage state is migrated and persisted through the integration re
     assert.equal(changed.status,"ok");
     assert.deepEqual(getDiscordLinkState(player),{ linked: false,username: "" });
     assert.deepEqual(readPlayerRecord(player,"integrations").value.discord,{ linked: false,username: "" });
-    player.failKey = "badge:v4:rec:integrations:slot:1:chunk:0";
+    player.failKey = "badge:v4:rec:integrations:slot:0:chunk:0";
     const failed = await setDiscordLinkState(player,true,"another_user");
     assert.equal(failed.status,"error");
     assert.deepEqual(getDiscordLinkState(player),{ linked: false,username: "" });
