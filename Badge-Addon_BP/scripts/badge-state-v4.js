@@ -103,7 +103,11 @@ function updateBadgeOwnership(player,badgeId,shouldOwn) {
             ownedIds: nextOwned
         });
         return { status: "ok",changed: true,owned: shouldOwn };
-    });
+    }).catch(error => ({
+        status: "error",
+        reason: "badge_mutation_failed",
+        message: String(error?.message ?? error).slice(0,500)
+    }));
     if (!playerPending) {
         playerPending = new Map();
         pendingMutations.set(player.id,playerPending);
