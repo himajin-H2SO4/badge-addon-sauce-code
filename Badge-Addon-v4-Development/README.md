@@ -211,3 +211,9 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Violation record payloads are individually validated, indexes must be canonical positive decimal strings and contiguous from 1, and the record count must match the number of stored records.
 - Unknown legacy properties are still preserved, but their values must remain valid Dynamic Property primitives or Vector3-shaped values. Raw tags, progress tags, warnings, and other preservation arrays are validated.
 - Added negative-value, wrong-type, mismatched-display-order, malformed-index, and gap regression cases. The suite is configured to run under GitHub Actions, but no successful workflow execution has been confirmed.
+
+### Preserve invalid display-order data until explicit repair
+
+- Initialization now distinguishes a genuinely missing display-order property from a malformed string or wrong stored type. Missing data receives defaults; malformed or wrong-typed existing data is left untouched and logged.
+- Automatic badge acquisition/revocation updates do not overwrite malformed display-order data. Explicit user changes in the badge display/reorder screens may repair it, and those screens only refresh the name tag after a successful readback-verified save.
+- The display-order reader provides a normalized fallback for rendering without silently writing it back.
