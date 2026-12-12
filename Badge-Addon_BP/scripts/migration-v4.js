@@ -54,7 +54,7 @@ function parseJsonProperty(id,raw) {
     } catch (error) {
         return { status: "error",reason: "invalid_json",property: id,message: errorText(error) };
     }
-    if (id === "badge:display_order_v1" && (!Array.isArray(value) || value.some(item => typeof item !== "string"))) {
+    if ((id === "badge:display_order_v1" || id === "badge:bread_collection" || id === "badge:unhealthy_bread_collection_v1" || id === "badge:xmas_bread_collection") && (!Array.isArray(value) || value.some(item => typeof item !== "string"))) {
         return { status: "error",reason: "invalid_structure",property: id };
     }
     if (id === "badge:earned_at_v1" && (!isPlainObject(value) || Object.values(value).some(item => !isFiniteNumber(item) || item < 0))) {
@@ -62,6 +62,11 @@ function parseJsonProperty(id,raw) {
     }
     if (id === "badge:management_history_v1" && (!Array.isArray(value) || value.some(item => !isPlainObject(item)))) {
         return { status: "error",reason: "invalid_structure",property: id };
+    }
+    if (id.startsWith("server:violation_record_")) {
+        if (!isPlainObject(value) || !Number.isInteger(value.id) || value.id < 1 || !isFiniteNumber(value.timestamp) || typeof value.action !== "string" || !isFiniteNumber(value.delta) || typeof value.description !== "string" || typeof value.admin !== "string" || !isFiniteNumber(value.relatedId)) {
+            return { status: "error",reason: "invalid_structure",property: id };
+        }
     }
     if (id === "badge:block_category_counts") {
         if (!isPlainObject(value)) return { status: "error",reason: "invalid_structure",property: id };
@@ -78,8 +83,7 @@ function parseJsonProperty(id,raw) {
 function validateProperty(id,value) {
     if (NUMBER_PROPERTIES.has(id)) {
         if (!isFiniteNumber(value)) return { status: "error",reason: "type_or_value_mismatch",property: id };
-        if (id !== "badge:move_distance" && value < 0) return { status: "error",reason: "negative_value",property: id };
-        if (id === "badge:move_distance" && value < 0) return { status: "error",reason: "negative_value",property: id };
+        if (value < 0) return { status: "error",reason: "negative_value",property: id };
         return { status: "ok" };
     }
     if (BOOLEAN_PROPERTIES.has(id)) {
@@ -88,7 +92,7 @@ function validateProperty(id,value) {
     if (STRING_PROPERTIES.has(id)) {
         return typeof value === "string" ? { status: "ok" } : { status: "error",reason: "type_mismatch",property: id };
     }
-    if (JSON_PROPERTIES.has(id) || id.startsWith("server:violation_record_")) {
+    if (JSON_PROPERTIES.has(id) || /^server:violation_record_\\d+$/.test(id)) {
         if (typeof value !== "string") return { status: "error",reason: "type_mismatch",property: id };
         const parsed = parseJsonProperty(id,value);
         return parsed.status === "ok" ? { status: "ok" } : parsed;
