@@ -175,3 +175,14 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Condition-bound revocation updates internal ownership and management history but does not send a revocation chat notice. Reacquisition uses the normal badge acquisition notice.
 - Repeated read failures are logged once per player until a later successful evaluation, avoiding console spam.
 - Added catalog and static source tests for the default-permanent rule, movement/placement exceptions, safe read path, silent revocation, and normal reacquisition notice. Test execution remains unconfirmed.
+
+### Rank ownership synchronization and profile display settings
+
+- Added `scripts/rank-state-v4.js`. Live player tags remain the sole rank-ownership source: `rank_xxx` is normal and `rank_xxx_locked` is locked. The stored rank arrays/order are a selection/history cache and are reconciled to current tags; a tag read error never clears ownership.
+- The badge record now stores normal/locked acquisition order, selected normal/locked rank, and `displayEnabled` (default `true`). Locked ranks override normal ranks. Losing a selected locked rank falls back to the first remaining locked rank, or the saved normal selection when no locked ranks remain.
+- Only players with `badge_admin` can see and select locked ranks. Permission and current tag ownership are checked again inside the serialized save operation, not trusted from the UI's earlier state.
+- Rank tags are synchronized on addon initialization and player join, then polled every 100 ticks (about 5 seconds). The current stable `WorldAfterEvents` reference does not list tag-add/tag-remove events, so this polling is used instead of an every-Tick scan: https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server/worldafterevents?view=minecraft-bedrock-stable
+- Existing rank order at migration is seeded from the tag enumeration returned by the API; the API does not provide a dedicated historical acquisition timestamp. New tags are appended when detected. If multiple rank tags are changed within one polling interval, their exact relative acquisition order may not be recoverable.
+- Added `プロフィール設定 > 表示設定 > ランク表示` with ON/OFF and a shared normal/locked selection screen. The selected indicator is based on persisted selection. Rank visibility applies to both name tags and profiles. The badge display settings now live in the same display-settings route; the duplicate path in the badge menu was removed.
+- Profile privacy controls are grouped as profile/stats settings and other ranking/badge privacy settings; all four existing privacy flags remain.
+- Added tests for rank migration defaults, tag reconciliation, locked priority/fallback, live permission checks, read-error preservation, display toggle, and settings navigation. Execution remains unconfirmed; no Bedrock/Realm runtime test has been performed.
