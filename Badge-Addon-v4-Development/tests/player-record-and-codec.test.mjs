@@ -417,7 +417,48 @@ import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgre
 import { calculateLoginDayUpdate } from "../../Badge-Addon_BP/scripts/login-state-v4.js";
 import { buildCompetitionRanking } from "../../Badge-Addon_BP/scripts/ranking-state-v4.js";
 import { getLastLoginDate,getLoginStreak,getTotalLoginDays,loadStatsState,setLoginDayState,unloadStatsState,validateStatsRecord } from "../../Badge-Addon_BP/scripts/stats-state-v4.js";
+import { advancePlaytimeState,commitPlaytimeState,createPlaytimeState,deferPlaytimeFlush,isPlaytimeFlushReady } from "../../Badge-Addon_BP/scripts/playtime-state-v4.js";
 import { applyViolationAdjustment,getViolationPoints,getViolationRecord,getViolationRecordCount,getViolationRecords,getViolationState,loadViolationState,unloadViolationState,updateViolationDecay,validateViolationPage,validateViolationSummary } from "../../Badge-Addon_BP/scripts/violation-state-v4.js";
+
+test("playtime state batches persistence after 60 active seconds",() => {
+    const state = createPlaytimeState(3600);
+    assert.ok(state);
+    for (let index = 0; index < 59; index++) {
+        const advanced = advancePlaytimeState(state);
+        assert.equal(advanced.status,"ok");
+        assert.equal(advanced.flushDue,false);
+    }
+    assert.equal(state.savedSeconds,3600);
+    assert.equal(state.pendingSeconds,59);
+    assert.equal(isPlaytimeFlushReady(state,1000),false);
+    const due = advancePlaytimeState(state);
+    assert.equal(due.totalSeconds,3660);
+    assert.equal(due.flushDue,true);
+    assert.equal(isPlaytimeFlushReady(state,1000),true);
+    assert.deepEqual(commitPlaytimeState(state,due.totalSeconds),{ status: "ok",savedSeconds: 3660 });
+    assert.equal(state.pendingSeconds,0);
+    assert.equal(state.retryAt,0);
+});
+
+test("playtime state keeps pending time during a delayed retry",() => {
+    const state = createPlaytimeState(100);
+    for (let index = 0; index < 60; index++) advancePlaytimeState(state);
+    assert.equal(deferPlaytimeFlush(state,5000),true);
+    assert.equal(isPlaytimeFlushReady(state,14999),false);
+    assert.equal(isPlaytimeFlushReady(state,15000),true);
+    assert.equal(state.pendingSeconds,60);
+    assert.equal(commitPlaytimeState(state,159),{ status: "error",reason: "playtime_commit_mismatch" });
+    assert.equal(state.savedSeconds,100);
+    assert.equal(state.pendingSeconds,60);
+});
+
+test("playtime state rejects invalid counters and overflow",() => {
+    assert.equal(createPlaytimeState(-1),null);
+    assert.equal(createPlaytimeState(Infinity),null);
+    assert.equal(advancePlaytimeState(null).status,"error");
+    const state = createPlaytimeState(Number.MAX_VALUE);
+    assert.equal(advancePlaytimeState(state).status,"error");
+});
 
 test("competition ranking uses 1,1,3 ties and includes all players tied at rank 15",() => {
     const ranked = buildCompetitionRanking([
@@ -502,7 +543,10 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.doesNotMatch(main,/VIOLATION_POINTS_PROPERTY/);
     assert.doesNotMatch(main,/VIOLATION_RECORD_PREFIX/);
     assert.doesNotMatch(main,/badge:display_order_v1|badge:earned_at_v1|badge:management_history_v1|badge:was_operator_v1|badge:login_streak|badge:last_login_date|badge:total_login_days|server:violation_/);
-    assert.match(main,/function updatePlaytime\(player\) \{\s*const current = readNonnegativeNumberProperty/);
+    assert.match(main,/function updatePlaytime\(player\) \{\s*let state = playtimeStates\.get\(player\.id\);/);
+    assert.match(main,/isPlaytimeFlushReady\(state,Date\.now\(\)\)/);
+    assert.match(main,/player\.setDynamicProperty\(PLAYTIME_PROPERTY,advanced\.totalSeconds\)/);
+    assert.match(main,/playtimeState\.pendingSeconds === 0\) playtimeStates\.delete\(event\.playerId\)/);
     assert.match(main,/function updateBlockCategoryCount\(player,typeId,kind\) \{[\s\S]*?invalid_json/);
     assert.match(main,/if \(current\.status === "error"\) \{\s*warnStatisticFailure\(player,DISTANCE_PROPERTY/);
     assert.match(main,/if \(current\.status === "error"\) \{\s*warnStatisticFailure\(player,PLACE_PROPERTY/);
