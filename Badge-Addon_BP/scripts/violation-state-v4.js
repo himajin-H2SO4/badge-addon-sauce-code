@@ -257,8 +257,8 @@ function applyViolationAdjustment(player,delta,record,options = {}) {
     }));
 }
 
-function updateViolationDecay(player,today,elapsedPeriods,reduction) {
-    if (!isDateKey(today) || !Number.isSafeInteger(elapsedPeriods) || elapsedPeriods < 0 || !Number.isSafeInteger(reduction) || reduction < 0) {
+function updateViolationDecay(player,today,now,decayMs) {
+    if (!isDateKey(today) || typeof now !== "number" || !Number.isFinite(now) || now < 0 || typeof decayMs !== "number" || !Number.isFinite(decayMs) || decayMs <= 0) {
         return Promise.resolve({ status: "error",reason: "invalid_violation_decay_update" });
     }
     if (!isViolationStateLoaded(player)) return Promise.resolve({ status: "error",reason: "violation_state_not_loaded" });
@@ -266,13 +266,24 @@ function updateViolationDecay(player,today,elapsedPeriods,reduction) {
         const current = states.get(player.id);
         if (!current) return { status: "error",reason: "violation_state_not_loaded" };
         const points = Math.max(0,Math.floor(current.summary[POINTS_PROPERTY] ?? 0));
-        if (reduction > points) return { status: "error",reason: "violation_decay_exceeds_points" };
+        const lastAdd = current.summary[LAST_ADD_PROPERTY] ?? 0;
+        const processedPeriods = Math.max(0,Math.floor(current.summary[DECAY_PERIODS_PROPERTY] ?? 0));
+        let elapsedPeriods = processedPeriods;
+        let reduction = 0;
+        if (lastAdd > 0) {
+            const elapsed = Math.floor((now - lastAdd) / decayMs);
+            const due = elapsed - processedPeriods;
+            if (due > 0) {
+                elapsedPeriods = elapsed;
+                reduction = Math.min(points,due);
+            }
+        }
         const patch = { [DECAY_CHECK_PROPERTY]: today };
         if (reduction > 0) {
             patch[POINTS_PROPERTY] = points - reduction;
             patch[DECAY_PERIODS_PROPERTY] = elapsedPeriods;
             const record = {
-                timestamp: Date.now(),
+                timestamp: now,
                 action: "auto_reduction",
                 delta: -reduction,
                 description: "180日間違反点数の追加がなかったため自動減点",
@@ -281,7 +292,7 @@ function updateViolationDecay(player,today,elapsedPeriods,reduction) {
             };
             return persistSummary(player,current,patch,record);
         }
-        if (elapsedPeriods > (current.summary[DECAY_PERIODS_PROPERTY] ?? 0)) patch[DECAY_PERIODS_PROPERTY] = elapsedPeriods;
+        if (elapsedPeriods > processedPeriods) patch[DECAY_PERIODS_PROPERTY] = elapsedPeriods;
         return persistSummary(player,current,patch,null);
     }).catch(error => ({
         status: "error",
