@@ -198,6 +198,7 @@ function validatePlayerRecordV4(record) {
     const violationProperties = { ...violations };
     delete violationProperties.records;
     delete violationProperties.recordCountLegacy;
+    delete violationProperties.recordPageCount;
     if (!validatePropertyMap(violationProperties)) return false;
     if (violations.recordCountLegacy !== undefined && (!Number.isInteger(violations.recordCountLegacy) || violations.recordCountLegacy < 0)) return false;
     if (violations.recordCountLegacy !== undefined) {
