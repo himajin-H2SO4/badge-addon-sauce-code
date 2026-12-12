@@ -527,10 +527,20 @@ function getDisplayOrder(player) {
         .map(badge => badge.id)
         .slice(0,MAX_DISPLAY_BADGES);
 }
-function saveDisplayOrder(player,ids) {
+function saveDisplayOrder(player,ids,force = false) {
     let previous;
     try {
         previous = player.getDynamicProperty(DISPLAY_PROPERTY);
+        if (!force && previous !== undefined) {
+            if (typeof previous !== "string") return false;
+            let parsed;
+            try {
+                parsed = JSON.parse(previous);
+            } catch {
+                return false;
+            }
+            if (!Array.isArray(parsed) || parsed.some(id => typeof id !== "string")) return false;
+        }
         const serialized = JSON.stringify(normalizeDisplayOrder(player,ids));
         player.setDynamicProperty(DISPLAY_PROPERTY,serialized);
         if (player.getDynamicProperty(DISPLAY_PROPERTY) !== serialized) throw new Error("display_order_readback_mismatch");
@@ -1141,14 +1151,25 @@ async function initializePlayer(player,isJoining = false) {
         checkChristmasLogin(player);
         player.sendMessage("§d[バッジ] §fコンパスをシフトしながら使用すると、バッジメニューを開けます。");
     }
-    if (typeof player.getDynamicProperty(DISPLAY_PROPERTY) !== "string") {
+    const rawDisplayOrder = player.getDynamicProperty(DISPLAY_PROPERTY);
+    if (rawDisplayOrder === undefined) {
         const defaults = getDisplayableBadges(player)
             .map(b => b.id)
             .slice(0,MAX_DISPLAY_BADGES);
         saveDisplayOrder(player,defaults);
+    } else if (typeof rawDisplayOrder === "string") {
+        try {
+            const current = JSON.parse(rawDisplayOrder);
+            if (Array.isArray(current) && current.every(id => typeof id === "string")) {
+                saveDisplayOrder(player,current);
+            } else {
+                console.warn(`[Badge] invalid display order preserved for ${player.name}`);
+            }
+        } catch {
+            console.warn(`[Badge] malformed display order preserved for ${player.name}`);
+        }
     } else {
-        const current = getStringArrayProperty(player,DISPLAY_PROPERTY);
-        saveDisplayOrder(player,current);
+        console.warn(`[Badge] display order type mismatch preserved for ${player.name}`);
     }
     refreshNameTag(player);
     checkAllBadgeConditions(player);
@@ -2034,7 +2055,7 @@ async function showBadgeDisplaySettings(player,message = "") {
             return showBadgeDisplaySettings(player);
         }
 
-        if (!saveDisplayOrder(player,next)) {
+        if (!saveDisplayOrder(player,next,true)) {
             return showBadgeDisplaySettings(player,"保存に失敗しました。設定は変更されていません。");
         }
         refreshNameTag(player);
@@ -2090,7 +2111,7 @@ async function showReorderMenu(player) {
         const next = [...order];
         [next[index], next[target]] = [next[target], next[index]];
 
-        if (!saveDisplayOrder(player,next)) {
+        if (!saveDisplayOrder(player,next,true)) {
             return showBadgeDisplaySettings(player,"保存に失敗しました。表示順は変更されていません。");
         }
         refreshNameTag(player);
