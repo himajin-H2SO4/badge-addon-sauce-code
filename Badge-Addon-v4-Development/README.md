@@ -352,3 +352,11 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Replacing the existing per-second playtime update with one record-store write per player would therefore be approximately 612 Dynamic Property calls/second at 51 concurrent players, versus the current minimum of 102 calls/second for the existing one-read/one-write playtime path alone. This is a source-derived estimate, not a runtime benchmark.
 - Movement-distance checkpoints and block events add more calls. A naïve cutover would increase write amplification and could create avoidable tick/Realm load.
 - Therefore the four remaining high-frequency stat domains stay on their legacy runtime path until a purpose-built low-call numeric-stat persistence strategy is benchmarked. Their complete legacy values are already preserved in the migration record. Do not weaken readback/rollback or change the current persistence accuracy merely to force this cutover.
+
+### Legacy gameplay-stat corruption guard
+
+- The remaining legacy runtime statistic writers now validate existing numeric values before incrementing. Missing values still start at zero; wrong-type, negative, non-finite, or unreadable values are not silently reset to zero and overwritten.
+- Block-category JSON updates now validate the complete existing structure (placed/broken groups, known categories, finite nonnegative counts). Malformed JSON or structure is preserved untouched and the update is skipped with a deduplicated warning.
+- Failed movement-distance writes retain the pending distance rather than clearing it. Successful writes clear the pending amount. Player leave clears per-stat warning state.
+- This is a corruption-safety guard only; the legacy high-frequency save cadence and runtime storage path remain unchanged.
+- GitHub Actions run #155 for commit `50101839ffd81a360838cc9a4ad8e288d8ba5a90` succeeded: 59 tests passed, 0 failed; main runtime script syntax checks passed.
