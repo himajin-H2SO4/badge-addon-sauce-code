@@ -224,7 +224,7 @@ async function runLegacyMigrationUnlocked(player,knownBadgeIds = [],yieldTick = 
     if (marker.status === "missing" && existing.status === "ok") {
         const pending = await writeMigrationState(player,"cleanup_pending");
         if (pending.status !== "ok") return { status: "error",reason: "migration_pending_marker_failed",detail: pending };
-        return finishMigrationCleanup(player);
+        return finishMigrationCleanup(player,yieldTick);
     }
     if (marker.status === "missing" && existing.status === "missing") {
         const writing = await writeMigrationState(player,"writing");
