@@ -110,3 +110,9 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Decoding validates the envelope, each chunk's byte limit, chunk count, total byte count, JSON syntax, and caller-provided schema validator before returning a value.
 - The codec does not perform writes, choose Player/World storage placement, or provide cryptographic integrity/authentication. It is a bounded serializer only.
 - Node.js tests: 12 assertions passed, including multibyte Japanese/emoji round trips, multi-chunk reconstruction, chunk-boundary limits, malformed envelopes, byte-count mismatch, and schema rejection. This is not a Bedrock runtime test.
+
+### Repeatable Node.js regression tests
+
+- Added `package.json` and `tests/player-record-and-codec.test.mjs` under this development directory.
+- Run from `Badge-Addon-v4-Development` with `npm test`. The suite imports the actual BP source modules and covers player-record mapping/retention, invalid payload rejection, UTF-8 chunk round trips, metadata corruption, and schema rejection.
+- The test suite is dependency-free and is intended for local regression checks. It does not emulate Minecraft APIs or replace Bedrock/Realm testing.
