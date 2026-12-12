@@ -109,7 +109,7 @@ function buildPlayerRecordV4(payload) {
             legacyTags: [...new Set(payload.integrationTags)]
         },
         violations: {
-            recordPageCount: 0,
+            recordPageCount: null,
             records: {}
         },
         legacy: {
@@ -186,7 +186,7 @@ function validatePlayerRecordV4(record) {
     if (!validatePropertyMap(integrationProperties)) return false;
     const violations = record.records.violations;
     if (!isObject(violations.records)) return false;
-    if (violations.recordPageCount !== undefined && (!Number.isInteger(violations.recordPageCount) || violations.recordPageCount < 0)) return false;
+    if (violations.recordPageCount !== undefined && violations.recordPageCount !== null && (!Number.isInteger(violations.recordPageCount) || violations.recordPageCount < 0)) return false;
     for (const [id,value] of Object.entries(violations.records)) {
         if (!/^[1-9]\d*$/.test(id) || typeof value !== "string") return false;
         try {
@@ -203,7 +203,7 @@ function validatePlayerRecordV4(record) {
     if (violations.recordCountLegacy !== undefined) {
         const indexes = Object.keys(violations.records).map(Number).sort((a,b) => a-b);
         if (indexes.length !== violations.recordCountLegacy || indexes.some((index,position) => index !== position + 1)) return false;
-    }
+    } else if (Object.keys(violations.records).length > 0) return false;
     const legacy = record.records.legacy;
     for (const key of ["rawTags","underscoreTags","unknownBadgeTags","permissionTags","progressTags","unclassifiedTags"]) {
         if (!validateStringArray(legacy[key])) return false;
