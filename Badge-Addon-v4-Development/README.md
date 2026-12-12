@@ -60,3 +60,5 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - The Discord secret in the checked source configuration is a placeholder value. The production world's actual configured secret has not been verified, so cross-version verification compatibility cannot yet be guaranteed.
 - These refinements are static source-derived checks only; no Bedrock runtime test or real-world player snapshot has been run.
 - `migration-v4.js` now cross-checks violation record indexes against `server:violation_record_count`, detecting gaps and orphaned records caused by interrupted legacy writes. It also validates integer arithmetic in management history adjustments and integer fields in violation records. This is static implementation only; no Bedrock runtime test has been performed.
+
+- Added [migration-matrix-v4.md](./migration-matrix-v4.md), a source-derived inventory of v3.0.0 Dynamic Properties and tag families, with preservation/validation notes and explicit unresolved production configuration. It is not a live-world inventory and does not authorize deletion.
