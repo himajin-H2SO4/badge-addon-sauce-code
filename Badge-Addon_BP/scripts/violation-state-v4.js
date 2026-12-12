@@ -63,9 +63,9 @@ function validateViolationSummary(summary) {
     const decayPeriods = summary[DECAY_PERIODS_PROPERTY];
     const decayCheck = summary[DECAY_CHECK_PROPERTY];
     const count = summary.recordCountLegacy;
-    if (points !== undefined && (!Number.isSafeInteger(points) || points < 0)) return false;
+    if (points !== undefined && (typeof points !== "number" || !Number.isFinite(points) || points < 0)) return false;
     if (lastAdd !== undefined && (typeof lastAdd !== "number" || !Number.isFinite(lastAdd) || lastAdd < 0)) return false;
-    if (decayPeriods !== undefined && (!Number.isSafeInteger(decayPeriods) || decayPeriods < 0)) return false;
+    if (decayPeriods !== undefined && (typeof decayPeriods !== "number" || !Number.isFinite(decayPeriods) || decayPeriods < 0)) return false;
     if (decayCheck !== undefined && !isDateKey(decayCheck)) return false;
     if (count !== undefined && (!Number.isSafeInteger(count) || count < 0)) return false;
     if (!Number.isSafeInteger(summary.recordPageCount) || summary.recordPageCount < 0 || summary.recordPageCount > MAX_VIOLATION_PAGES) return false;
@@ -108,9 +108,9 @@ function getViolationState(player) {
     if (!isViolationStateLoaded(player)) return { points: 0,lastAdd: 0,decayPeriods: 0,decayCheckDay: undefined,recordCount: 0 };
     const summary = states.get(player.id).summary;
     return {
-        points: summary[POINTS_PROPERTY] ?? 0,
+        points: Math.max(0,Math.floor(summary[POINTS_PROPERTY] ?? 0)),
         lastAdd: summary[LAST_ADD_PROPERTY] ?? 0,
-        decayPeriods: summary[DECAY_PERIODS_PROPERTY] ?? 0,
+        decayPeriods: Math.max(0,Math.floor(summary[DECAY_PERIODS_PROPERTY] ?? 0)),
         decayCheckDay: summary[DECAY_CHECK_PROPERTY],
         recordCount: summary.recordCountLegacy ?? 0
     };
@@ -233,7 +233,7 @@ function applyViolationAdjustment(player,delta,record,options = {}) {
     return enqueue(player,async() => {
         const current = states.get(player.id);
         if (!current) return { status: "error",reason: "violation_state_not_loaded" };
-        const before = current.summary[POINTS_PROPERTY] ?? 0;
+        const before = Math.max(0,Math.floor(current.summary[POINTS_PROPERTY] ?? 0));
         const after = before + delta;
         if (!Number.isSafeInteger(after) || after < 0) return { status: "error",reason: "violation_points_out_of_range",before,delta };
         const patch = { [POINTS_PROPERTY]: after };
@@ -265,7 +265,7 @@ function updateViolationDecay(player,today,elapsedPeriods,reduction) {
     return enqueue(player,async() => {
         const current = states.get(player.id);
         if (!current) return { status: "error",reason: "violation_state_not_loaded" };
-        const points = current.summary[POINTS_PROPERTY] ?? 0;
+        const points = Math.max(0,Math.floor(current.summary[POINTS_PROPERTY] ?? 0));
         if (reduction > points) return { status: "error",reason: "violation_decay_exceeds_points" };
         const patch = { [DECAY_CHECK_PROPERTY]: today };
         if (reduction > 0) {
