@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --experimental-default-type=module --test tests/*.test.mjs"
+    "check": "for file in ../Badge-Addon_BP/scripts/*.js; do node --experimental-default-type=module --check \"$file\" || exit 1; done",
+    "test": "npm run check && node --experimental-default-type=module --test tests/*.test.mjs"
   }
 }
