@@ -103,3 +103,67 @@ test("player record validator rejects duplicate badge IDs and malformed violatio
     invalidViolation.records.violations.records["not-an-index"] = "{}";
     assert.equal(validatePlayerRecordV4(invalidViolation),false);
 });
+
+import { readPlayerRecord,writePlayerRecord } from "../../Badge-Addon_BP/scripts/record-store-v4.js";
+
+class MockPlayer {
+    constructor() {
+        this.properties = new Map();
+        this.failKey = null;
+    }
+
+    getDynamicProperty(id) {
+        return this.properties.get(id);
+    }
+
+    setDynamicProperty(id,value) {
+        if (this.failKey === id) {
+            this.failKey = null;
+            throw new Error("injected_write_failure");
+        }
+        if (value === undefined) this.properties.delete(id);
+        else this.properties.set(id,value);
+    }
+}
+
+test("record store writes, reads, and alternates two slots",async() => {
+    const player = new MockPlayer();
+    const first = await writePlayerRecord(player,"stats",{ playtime: 100 },value => Number.isInteger(value.playtime));
+    assert.equal(first.status,"ok");
+    assert.equal(first.revision,1);
+    assert.equal(first.slot,0);
+    assert.deepEqual(readPlayerRecord(player,"stats",value => Number.isInteger(value.playtime)).value,{ playtime: 100 });
+    const second = await writePlayerRecord(player,"stats",{ playtime: 200 },value => Number.isInteger(value.playtime));
+    assert.equal(second.status,"ok");
+    assert.equal(second.revision,2);
+    assert.equal(second.slot,1);
+    assert.deepEqual(readPlayerRecord(player,"stats",value => Number.isInteger(value.playtime)).value,{ playtime: 200 });
+});
+
+test("record store preserves active record when inactive-slot write fails",async() => {
+    const player = new MockPlayer();
+    const first = await writePlayerRecord(player,"stats",{ playtime: 100 });
+    assert.equal(first.status,"ok");
+    player.failKey = "badge:v4:rec:stats:slot:1:chunk:0";
+    const failed = await writePlayerRecord(player,"stats",{ playtime: 300 });
+    assert.equal(failed.status,"error");
+    assert.deepEqual(readPlayerRecord(player,"stats").value,{ playtime: 100 });
+});
+
+test("record store serializes concurrent writes to the same record",async() => {
+    const player = new MockPlayer();
+    const results = await Promise.all([
+        writePlayerRecord(player,"profile",{ revision: 1 }),
+        writePlayerRecord(player,"profile",{ revision: 2 })
+    ]);
+    assert.deepEqual(results.map(result => result.revision),[1,2]);
+    assert.deepEqual(readPlayerRecord(player,"profile").value,{ revision: 2 });
+});
+
+test("record store rejects invalid identifiers and corrupted active pointers",async() => {
+    const player = new MockPlayer();
+    assert.equal((await writePlayerRecord(player,"bad/id",{ value: 1 })).reason,"invalid_record_id");
+    player.properties.set("badge:v4:rec:stats:active","not-json");
+    assert.equal(readPlayerRecord(player,"stats").reason,"invalid_json");
+    assert.equal((await writePlayerRecord(player,"stats",{ value: 1 })).reason,"active_pointer_unreadable");
+});
