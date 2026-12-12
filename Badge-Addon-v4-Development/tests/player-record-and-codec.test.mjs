@@ -908,4 +908,6 @@ test("JST login-day calculation resets the streak after a missed day",() => {
 test("JST login-day calculation rejects invalid counter state",() => {
     assert.equal(calculateLoginDayUpdate("2026-12-12","2026-12-11",-1,12,"2026-12-11").status,"error");
     assert.equal(calculateLoginDayUpdate("2026-12-12","2026-12-11",1,1.5,"2026-12-11").status,"error");
+    assert.equal(calculateLoginDayUpdate("2026-12-12",123,1,1,"2026-12-11").status,"error");
+    assert.equal(calculateLoginDayUpdate("2026-02-30","2026-02-29",1,1,"2026-02-29").status,"error");
 });
