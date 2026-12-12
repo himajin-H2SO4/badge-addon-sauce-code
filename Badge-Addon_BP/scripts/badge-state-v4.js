@@ -2,6 +2,7 @@ import { readPlayerRecord,writePlayerRecord } from "./record-store-v4.js";
 
 const badgeStates = new Map();
 const mutationQueues = new Map();
+const pendingMutations = new Map();
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function cloneJson(value) {
@@ -82,7 +83,10 @@ function updateBadgeOwnership(player,badgeId,shouldOwn) {
     if (typeof badgeId !== "string" || badgeId.length === 0) {
         return Promise.resolve({ status: "error",reason: "invalid_badge_id" });
     }
-    return enqueueMutation(player,async() => {
+    let playerPending = pendingMutations.get(player.id);
+    const existing = playerPending?.get(badgeId);
+    if (existing && existing.shouldOwn === shouldOwn) return existing.promise;
+    const promise = enqueueMutation(player,async() => {
         const current = badgeStates.get(player.id);
         if (!current) return { status: "error",reason: "badge_state_not_loaded" };
         const currentlyOwned = current.ownedIds.has(badgeId);
@@ -100,8 +104,20 @@ function updateBadgeOwnership(player,badgeId,shouldOwn) {
         });
         return { status: "ok",changed: true,owned: shouldOwn };
     });
+    if (!playerPending) {
+        playerPending = new Map();
+        pendingMutations.set(player.id,playerPending);
+    }
+    const entry = { shouldOwn,promise };
+    playerPending.set(badgeId,entry);
+    const cleanup = () => {
+        if (playerPending.get(badgeId) !== entry) return;
+        playerPending.delete(badgeId);
+        if (playerPending.size === 0) pendingMutations.delete(player.id);
+    };
+    promise.then(cleanup,cleanup);
+    return promise;
 }
-
 function addBadgeOwnership(player,badgeId) {
     return updateBadgeOwnership(player,badgeId,true);
 }
