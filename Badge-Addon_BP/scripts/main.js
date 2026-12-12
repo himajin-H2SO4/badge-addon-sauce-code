@@ -798,6 +798,23 @@ async function revokeConditionBadge(player,id,reason) {
     refreshNameTag(player);
     return true;
 }
+function readNonnegativeNumberProperty(player,property) {
+    try {
+        const value = player.getDynamicProperty(property);
+        if (value === undefined) return { status: "missing",value: 0 };
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+            return { status: "error",reason: "invalid_numeric_property" };
+        }
+        return { status: "ok",value };
+    } catch (error) {
+        return {
+            status: "error",
+            reason: "numeric_property_read_failed",
+            message: String(error?.message ?? error).slice(0,500)
+        };
+    }
+}
+
 function checkMovementAndPlacementBadges(player) {
     const distanceResult = readNonnegativeNumberProperty(player,DISTANCE_PROPERTY);
     const placedResult = readNonnegativeNumberProperty(player,PLACE_PROPERTY);
