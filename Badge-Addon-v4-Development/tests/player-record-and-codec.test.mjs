@@ -392,6 +392,7 @@ import { BADGES } from "../../Badge-Addon_BP/scripts/badges.js";
 import { getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "../../Badge-Addon_BP/scripts/rank-state-v4.js";
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "../../Badge-Addon_BP/scripts/profile-state-v4.js";
 import { getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "../../Badge-Addon_BP/scripts/integration-state-v4.js";
+import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "../../Badge-Addon_BP/scripts/progress-state-v4.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
@@ -421,6 +422,11 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/setDiscordLinkState\(player,true,verifiedUsername\)/);
     assert.doesNotMatch(main,/getDynamicProperty\(DISCORD_LINKED_PROPERTY\)/);
     assert.doesNotMatch(main,/setDynamicProperty\(DISCORD_LINKED_PROPERTY/);
+    assert.match(main,/loadProgressState\(player\)/);
+    assert.match(main,/updateProgressArray\(player,BREAD_PROPERTY/);
+    assert.match(main,/incrementProgressNumber\(player,BUG_REPORT_PROPERTY\)/);
+    assert.doesNotMatch(main,/getStringArrayProperty\(player,BREAD_PROPERTY\)/);
+    assert.doesNotMatch(main,/getNumberProperty\(player,BUG_REPORT_PROPERTY\)/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
@@ -656,4 +662,81 @@ test("integration adapter upgrades older records with Discord legacy properties"
     assert.equal((await loadIntegrationState(player)).status,"ok");
     assert.deepEqual(getDiscordLinkState(player),{ linked: true,username: "legacy_user" });
     assert.deepEqual(readPlayerRecord(player,"integrations").value.discord,{ linked: true,username: "legacy_user" });
+});
+
+test("progress adapter reconciles legacy events once and persists arrays and counters",async() => {
+    const player = new MockPlayer();
+    player.setDynamicProperty("badge:bread_collection",JSON.stringify(["neta:pan_001"]));
+    player.setDynamicProperty("badge:approved_bug_reports",2);
+    await writePlayerRecord(player,"progress",{
+        "badge:bread_collection": JSON.stringify(["neta:pan_002"]),
+        "badge:approved_bug_reports": 1
+    });
+    const loaded = await loadProgressState(player);
+    assert.equal(loaded.status,"ok");
+    assert.equal(loaded.mergedLegacyChanges,true);
+    assert.deepEqual(getProgressArray(player,"badge:bread_collection"),["neta:pan_002","neta:pan_001"]);
+    assert.equal(getProgressNumber(player,"badge:approved_bug_reports"),2);
+    assert.equal(readPlayerRecord(player,"progress").value._v4ProgressAdapter,1);
+    const added = await updateProgressArray(player,"badge:bread_collection",values => {
+        values.push("neta:pan_003");
+        return values;
+    });
+    assert.equal(added.status,"ok");
+    const incremented = await incrementProgressNumber(player,"badge:approved_bug_reports");
+    assert.equal(incremented.status,"ok");
+    assert.equal(getProgressNumber(player,"badge:approved_bug_reports"),3);
+    await unloadProgressState(player.id);
+    const reloaded = await loadProgressState(player);
+    assert.equal(reloaded.status,"ok");
+    assert.deepEqual(getProgressArray(player,"badge:bread_collection"),["neta:pan_002","neta:pan_001","neta:pan_003"]);
+    assert.equal(getProgressNumber(player,"badge:approved_bug_reports"),3);
+});
+
+test("progress adapter does not reapply stale legacy counters after a v4 adjustment",async() => {
+    const player = new MockPlayer();
+    player.setDynamicProperty("badge:idea_adoptions",5);
+    await writePlayerRecord(player,"progress",{"badge:idea_adoptions":5});
+    assert.equal((await loadProgressState(player)).status,"ok");
+    const adjusted = await adjustProgressNumber(player,"badge:idea_adoptions",-4);
+    assert.equal(adjusted.status,"ok");
+    assert.equal(getProgressNumber(player,"badge:idea_adoptions"),1);
+    await unloadProgressState(player.id);
+    assert.equal((await loadProgressState(player)).status,"ok");
+    assert.equal(getProgressNumber(player,"badge:idea_adoptions"),1);
+});
+
+test("progress events during migration use legacy storage and are merged on first load",async() => {
+    const player = new MockPlayer();
+    const legacy = await updateProgressArray(player,"badge:xmas_bread_collection",values => {
+        values.push("xmas:xmas_01");
+        return values;
+    });
+    assert.equal(legacy.status,"ok");
+    assert.equal(legacy.legacy,true);
+    await writePlayerRecord(player,"progress",{});
+    assert.equal((await loadProgressState(player)).status,"ok");
+    assert.deepEqual(getProgressArray(player,"badge:xmas_bread_collection"),["xmas:xmas_01"]);
+});
+
+test("progress updates arriving during adapter loading wait and persist after the one-time merge",async() => {
+    const player = new MockPlayer();
+    await writePlayerRecord(player,"progress",{});
+    const loading = loadProgressState(player);
+    const update = updateProgressArray(player,"badge:bread_collection",values => {
+        values.push("neta:pan_010");
+        return values;
+    });
+    const [loaded,saved] = await Promise.all([loading,update]);
+    assert.equal(loaded.status,"ok");
+    assert.equal(saved.status,"ok");
+    assert.deepEqual(getProgressArray(player,"badge:bread_collection"),["neta:pan_010"]);
+});
+
+test("progress adapter rejects malformed legacy progress without overwriting it",async() => {
+    const player = new MockPlayer();
+    await writePlayerRecord(player,"progress",{"badge:bread_collection":"not-json"});
+    const loaded = await loadProgressState(player);
+    assert.equal(loaded.status,"error");
+    assert.equal(readPlayerRecord(player,"progress").value["badge:bread_collection"],"not-json");
 });
