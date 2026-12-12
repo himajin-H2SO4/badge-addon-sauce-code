@@ -44,6 +44,7 @@ function validateBadgeRecord(record) {
         && (record.legacyMetadata["badge:earned_at_v1"] === undefined || (() => { try { return isValidEarnedAt(JSON.parse(record.legacyMetadata["badge:earned_at_v1"])); } catch { return false; } })())
         && (record.legacyMetadata["badge:management_history_v1"] === undefined || (() => { try { return isValidManagementHistory(JSON.parse(record.legacyMetadata["badge:management_history_v1"])); } catch { return false; } })())
         && (record.displayOrderLegacy === null || (Array.isArray(record.displayOrderLegacy) && record.displayOrderLegacy.every(id => typeof id === "string" && id.length > 0)))
+        && (record.displayOrder === undefined || (Array.isArray(record.displayOrder) && record.displayOrder.every(id => typeof id === "string" && id.length > 0) && new Set(record.displayOrder).size === record.displayOrder.length))
         && validateDisplayOrderFields(record);
 }
 
@@ -72,6 +73,25 @@ function isValidManagementHistory(value) {
         }
         if (item.type === "badge_revoked") return typeof item.badgeId === "string" && item.badgeId.length > 0;
         return false;
+    });
+}
+
+function getBadgeDisplayOrder(player) {
+    const record = getBadgeRecord(player);
+    if (!record) return null;
+    if (Array.isArray(record.displayOrder)) return [...record.displayOrder];
+    if (Array.isArray(record.displayOrderLegacy)) return [...record.displayOrderLegacy];
+    return null;
+}
+
+function setBadgeDisplayOrder(player,ids) {
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || id.length === 0) || new Set(ids).size !== ids.length) {
+        return Promise.resolve({ status: "error",reason: "invalid_display_order" });
+    }
+    return updateBadgeRecord(player,record => {
+        if (JSON.stringify(record.displayOrder ?? record.displayOrderLegacy) === JSON.stringify(ids)) return false;
+        record.displayOrder = [...ids];
+        return true;
     });
 }
 
@@ -290,6 +310,7 @@ function unloadBadgeState(playerId) {
 export {
     addBadgeOwnership,
     appendBadgeManagementHistory,
+    getBadgeDisplayOrder,
     getBadgeEarnedAt,
     getBadgeManagementHistory,
     getBadgeRecord,
@@ -298,6 +319,7 @@ export {
     loadBadgeState,
     ownsBadge,
     removeBadgeOwnership,
+    setBadgeDisplayOrder,
     setBadgeEarnedAt,
     unloadBadgeState,
     updateBadgeRecord,
