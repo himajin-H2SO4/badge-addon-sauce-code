@@ -350,10 +350,14 @@ function getManualBackupIndex() {
 }
 
 function deleteManualBackup(backupId) {
+    for (const id of world.getDynamicPropertyIds()) {
+        if (id.startsWith(PENDING_RESTORE_PREFIX) && world.getDynamicProperty(id) === backupId) return false;
+    }
     const prefix = `${MANUAL_BACKUP_PREFIX}${backupId}:`;
     for (const id of world.getDynamicPropertyIds()) {
         if (id.startsWith(prefix)) world.setDynamicProperty(id,undefined);
     }
+    return true;
 }
 
 function saveManualBackupPlayer(backupId,snapshot,writtenIds) {
@@ -362,18 +366,30 @@ function saveManualBackupPlayer(backupId,snapshot,writtenIds) {
     if (chunks.length > 1000) return false;
     const prefix = `${MANUAL_BACKUP_PREFIX}${backupId}:player:${snapshot.playerId}:`;
     const checksum = bytesToHex(sha256Bytes(toUtf8Bytes(serialized)));
-    for (let index = 0; index < chunks.length; index++) {
-        const id = `${prefix}${index}`;
-        world.setDynamicProperty(id,chunks[index]);
-        if (world.getDynamicProperty(id) !== chunks[index]) return false;
-        writtenIds.push(id);
+    const localIds = [];
+    try {
+        for (let index = 0; index < chunks.length; index++) {
+            const id = `${prefix}${index}`;
+            world.setDynamicProperty(id,chunks[index]);
+            localIds.push(id);
+            if (world.getDynamicProperty(id) !== chunks[index]) throw new Error("バックアップ断片の検証に失敗しました。");
+        }
+        const metaId = `${prefix}meta`;
+        const metadata = JSON.stringify({version:1,playerId:snapshot.playerId,chunkCount:chunks.length,checksum});
+        world.setDynamicProperty(metaId,metadata);
+        localIds.push(metaId);
+        if (world.getDynamicProperty(metaId) !== metadata) throw new Error("バックアップ管理情報の検証に失敗しました。");
+        writtenIds.push(...localIds);
+        return true;
+    } catch (error) {
+        for (const id of localIds) {
+            try {
+                world.setDynamicProperty(id,undefined);
+            } catch {}
+        }
+        console.warn(`[Badge] player backup write failed for ${snapshot.playerName}: ${error}`);
+        return false;
     }
-    const metaId = `${prefix}meta`;
-    const metadata = JSON.stringify({version:1,playerId:snapshot.playerId,chunkCount:chunks.length,checksum});
-    world.setDynamicProperty(metaId,metadata);
-    if (world.getDynamicProperty(metaId) !== metadata) return false;
-    writtenIds.push(metaId);
-    return true;
 }
 
 function readManualBackupPlayer(backupId,playerId) {
@@ -531,6 +547,14 @@ function restorePlayerSnapshot(player,snapshot) {
 
 function restoreManualBackup(admin,backupId) {
     if (!admin.hasTag(ADMIN_TAG)) return {success:false,reason:"permission"};
+    const rawMeta = world.getDynamicProperty(`${MANUAL_BACKUP_PREFIX}${backupId}:meta`);
+    if (typeof rawMeta !== "string") return {success:false,reason:"missing"};
+    try {
+        const metadata = JSON.parse(rawMeta);
+        if (metadata.version !== 1 || metadata.id !== backupId) return {success:false,reason:"invalid"};
+    } catch {
+        return {success:false,reason:"invalid"};
+    }
     const rawPlayers = world.getDynamicProperty(`${MANUAL_BACKUP_PREFIX}${backupId}:players`);
     if (typeof rawPlayers !== "string") return {success:false,reason:"missing"};
     let playerIds;
@@ -582,6 +606,7 @@ function applyPendingRestore(player) {
     }
     world.setDynamicProperty(key,undefined);
     player.sendMessage("§a管理者によるデータ復元が完了しました。");
+    if (!getManualBackupIndex().some(entry => entry.id === backupId)) deleteManualBackup(backupId);
     return true;
 }
 
