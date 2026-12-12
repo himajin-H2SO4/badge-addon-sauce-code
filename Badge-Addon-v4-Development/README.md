@@ -280,3 +280,10 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Badge acquisition, revocation, Discord unlink, display toggles, and reorder UI now await verified record writes before treating the new order as saved. Name-tag rendering reads the cached record.
 - GitHub Actions run #118 for commit `dd4f52d273abfe065100b43b8c8cd5f66bbfae83` succeeded: all BP script syntax checks passed; Node regression tests reported 43 passed, 0 failed.
 - Bedrock/Realms runtime behavior remains untested.
+
+### Operator-history marker adapter
+
+- The `badge:was_operator_v1` marker is now read from and written to badge-record metadata; main runtime no longer reads or writes the legacy Dynamic Property.
+- Existing marker values are preserved during migration and validated as booleans. Operator transitions await verified record updates while retaining the existing current-OP/former-OP badge behavior.
+- GitHub Actions run #121 for commit `c35deb65aa27c569e15aefafa493b0d542283420` succeeded: all BP script syntax checks passed; Node regression tests reported 44 passed, 0 failed.
+- Bedrock/Realms runtime behavior remains untested.
