@@ -98,7 +98,7 @@ function buildPlayerRecordV4(payload) {
         stats: {},
         badges: {
             ownedIds: [...new Set(payload.badgeOwnership)],
-            rankTags: [...new Set(payload.rankOwnershipTags)],
+            rankTagsAtMigration: [...new Set(payload.rankOwnershipTags)],
             displayOrderLegacy: null,
             displayOrderLegacyRaw: null,
             legacyMetadata: {}
@@ -175,7 +175,7 @@ function validatePlayerRecordV4(record) {
     if (!validatePropertyMap(record.records.stats) || !validatePropertyMap(record.records.progress) || !validatePropertyMap(record.records.profile)) return false;
     if (!validatePropertyMap(badges.legacyMetadata)) return false;
     if (!validateStringArray(badges.ownedIds) || new Set(badges.ownedIds).size !== badges.ownedIds.length) return false;
-    if (!validateStringArray(badges.rankTags) || new Set(badges.rankTags).size !== badges.rankTags.length) return false;
+    if (!validateStringArray(badges.rankTagsAtMigration) || new Set(badges.rankTagsAtMigration).size !== badges.rankTagsAtMigration.length) return false;
     if (badges.displayOrderLegacy !== null && !validateStringArray(badges.displayOrderLegacy)) return false;
     if (badges.displayOrderLegacyRaw !== null && typeof badges.displayOrderLegacyRaw !== "string") return false;
     const integrations = record.records.integrations;
