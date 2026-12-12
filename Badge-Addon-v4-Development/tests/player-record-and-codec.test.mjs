@@ -1017,7 +1017,7 @@ test("violation adapter loads paged records and persists additions, reductions, 
     assert.equal(getViolationPoints(player),7);
     assert.equal(getViolationRecordCount(player),3);
     assert.equal((await getViolationRecord(player,3)).record.action,"addition");
-    const decayed = await updateViolationDecay(player,"2026-12-12",1,2);
+    const decayed = await updateViolationDecay(player,"2026-12-12",3200,100);
     assert.equal(decayed.status,"ok");
     assert.equal(getViolationPoints(player),5);
     assert.equal(getViolationRecordCount(player),4);
