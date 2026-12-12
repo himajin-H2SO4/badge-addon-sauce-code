@@ -31,6 +31,7 @@ import { formatRankTag,getDisplayedRank,getRankState,getSelectedRank,selectRank,
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "./profile-state-v4.js";
 import { DEFAULT_LUMINOTE_VOLUME,getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
 import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "./progress-state-v4.js";
+import { writeTransaction } from "./storage-v4.js";
 
 const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
@@ -603,31 +604,29 @@ function updatePlaytime(player) {
     if (seconds >= 500 * 60 * 60) awardBadge(player, "play-7");
 }
 
-function updateLoginStreak(player) {
+async function updateLoginStreak(player) {
     const today = getJSTDate();
     const lastDate = player.getDynamicProperty(LAST_LOGIN_PROPERTY);
-
-    let streak = getNumberProperty(player, LOGIN_STREAK_PROPERTY);
-
-    if (lastDate === today) return;
-
-    player.setDynamicProperty(LOGIN_DAYS_PROPERTY,getNumberProperty(player,LOGIN_DAYS_PROPERTY)+1);
-
-    if (lastDate === getPreviousDate(today)) {
-        streak++;
-    } else {
-        streak = 1;
+    let streak = getNumberProperty(player,LOGIN_STREAK_PROPERTY);
+    if (lastDate === today) return { status: "ok",changed: false };
+    const totalDays = getNumberProperty(player,LOGIN_DAYS_PROPERTY) + 1;
+    streak = lastDate === getPreviousDate(today) ? streak + 1 : 1;
+    const saved = await writeTransaction(player,[
+        { id: LOGIN_DAYS_PROPERTY,value: totalDays,validator: value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 },
+        { id: LOGIN_STREAK_PROPERTY,value: streak,validator: value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 },
+        { id: LAST_LOGIN_PROPERTY,value: today,validator: value => typeof value === "string" && value === today }
+    ]);
+    if (saved.status !== "ok") {
+        console.warn(`[Badge] login-day save failed for ${player.name}: ${saved.reason}`);
+        return saved;
     }
-
-    player.setDynamicProperty(LOGIN_STREAK_PROPERTY, streak);
-    player.setDynamicProperty(LAST_LOGIN_PROPERTY, today);
-
-    if (streak >= 3) awardBadge(player, "days-1");
-    if (streak >= 5) awardBadge(player, "days-2");
-    if (streak >= 7) awardBadge(player, "days-3");
-    if (streak >= 10) awardBadge(player, "days-4");
-    if (streak >= 30) awardBadge(player, "days-5");
-    if (streak >= 60) awardBadge(player, "days-6");
+    if (streak >= 3) await awardBadge(player,"days-1");
+    if (streak >= 5) await awardBadge(player,"days-2");
+    if (streak >= 7) await awardBadge(player,"days-3");
+    if (streak >= 10) await awardBadge(player,"days-4");
+    if (streak >= 30) await awardBadge(player,"days-5");
+    if (streak >= 60) await awardBadge(player,"days-6");
+    return { status: "ok",changed: true,streak,totalDays };
 }
 
 const previousLocations = new Map();
@@ -1115,7 +1114,7 @@ async function initializePlayer(player,isJoining = false) {
         await awardBadge(player,"beta",true);
     }
     await syncOperatorBadge(player);
-    updateLoginStreak(player);
+    await updateLoginStreak(player);
     if (isJoining) {
         checkChristmasLogin(player);
         player.sendMessage("§d[バッジ] §fコンパスをシフトしながら使用すると、バッジメニューを開けます。");
@@ -2329,19 +2328,28 @@ world.afterEvents.itemCompleteUse.subscribe(event => {
 });
 
 let lastObservedJstDate = getJSTDate();
+let jstDayProcessing = false;
 
-system.runInterval(() => {
+system.runInterval(async() => {
     const today = getJSTDate();
-    if (today === lastObservedJstDate) return;
-    lastObservedJstDate = today;
-    for (const player of world.getAllPlayers()) {
-        if (!isBadgeStateLoaded(player)) continue;
-        try {
-            updateLoginStreak(player);
-            checkAllBadgeConditions(player);
-        } catch (error) {
-            console.warn(`[Badge] JST day-change check failed for ${player.name}: ${error}`);
+    if (today === lastObservedJstDate || jstDayProcessing) return;
+    jstDayProcessing = true;
+    let allSucceeded = true;
+    try {
+        for (const player of world.getAllPlayers()) {
+            if (!isBadgeStateLoaded(player)) continue;
+            try {
+                const updated = await updateLoginStreak(player);
+                if (updated.status !== "ok") allSucceeded = false;
+                checkAllBadgeConditions(player);
+            } catch (error) {
+                allSucceeded = false;
+                console.warn(`[Badge] JST day-change check failed for ${player.name}: ${error}`);
+            }
         }
+        if (allSucceeded) lastObservedJstDate = today;
+    } finally {
+        jstDayProcessing = false;
     }
 },20);
 
