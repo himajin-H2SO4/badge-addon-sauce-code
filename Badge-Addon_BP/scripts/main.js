@@ -1390,7 +1390,7 @@ async function showViolationAdminMenu(admin) {
 
 async function showViolationPlayerList(admin,mode) {
     if (!isServerAdmin(admin)) return;
-    const players = world.getAllPlayers();
+    const players = world.getAllPlayers().filter(isBadgeStateLoaded);
     const form = new ActionFormData()
         .title("対象プレイヤー")
         .body("操作するプレイヤーを選択してください。現在オンラインのプレイヤーが対象です。");
@@ -1555,7 +1555,7 @@ function formatJSTTimestamp(timestamp) {
 }
 
 async function showRanking(player) {
-    const online = world.getAllPlayers().filter(target=>getProfileVisibility(target,"ranking"));
+    const online = world.getAllPlayers().filter(target=>isBadgeStateLoaded(target) && getProfileVisibility(target,"ranking"));
     const categories = [
         {label:"プレイ時間",property:PLAYTIME_PROPERTY,unit:"秒",format:value=>Math.floor(value / 3600) + "時間"},
         {label:"累計ログイン日数",property:LOGIN_DAYS_PROPERTY,unit:"日",format:value=>value + "日"},
@@ -1607,7 +1607,7 @@ async function showViolationTargetMenu(admin,target) {
 }
 async function showAdminPlayerInfo(admin) {
     if (!admin.hasTag(ADMIN_TAG) && !isServerAdmin(admin)) return showMainMenu(admin);
-    const players = world.getAllPlayers();
+    const players = world.getAllPlayers().filter(isBadgeStateLoaded);
     const form = new ActionFormData().title("プレイヤー情報").body("現在オンラインのプレイヤーを選択してください。");
     for (const target of players) form.button("§0" + target.name);
     form.button("§0戻る");
@@ -1677,7 +1677,7 @@ async function showProfileSettings(player) {
 
 async function showProfilePlayerList(player) {
     const administrator = isProfileAdministrator(player);
-    const targets = world.getAllPlayers().filter(target=>target.id === player.id || administrator || getProfileVisibility(target,"profile"));
+    const targets = world.getAllPlayers().filter(target=>isBadgeStateLoaded(target) && (target.id === player.id || administrator || getProfileVisibility(target,"profile")));
     const form = new ActionFormData().title("プロフィール").body("閲覧するプレイヤーを選択してください。");
     for (const target of targets) form.button("§0" + target.name);
     form.button("§0戻る");
@@ -1971,7 +1971,7 @@ async function showAdminMenu(player) {
 }
 
 async function showDiscordUnlinkPlayerList(admin) {
-    const players = world.getAllPlayers();
+    const players = world.getAllPlayers().filter(isBadgeStateLoaded);
 
     const form = new ActionFormData()
         .title("Discord連携解除対象")
@@ -2005,7 +2005,7 @@ async function showDiscordUnlinkPlayerList(admin) {
 }
 
 async function showManualCountPlayerList(admin,kind) {
-    const players = world.getAllPlayers();
+    const players = world.getAllPlayers().filter(isBadgeStateLoaded);
     const title = kind === "idea" ? "バッジ考案採用数" : "荒らし通報認証数";
     const form = new ActionFormData().title(title).body("管理するプレイヤーを選択してください。");
     for (const target of players) form.button(`§0${target.name} (${getNumberProperty(target,kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY)})`);
@@ -2064,7 +2064,7 @@ async function showCountAdjustmentHistory(admin,target,kind) {
 }
 
 async function showBugReportPlayerList(admin) {
-    const players = world.getAllPlayers();
+    const players = world.getAllPlayers().filter(isBadgeStateLoaded);
 
     const form = new ActionFormData()
         .title("承認対象プレイヤー")
