@@ -101,12 +101,20 @@ async function selectRank(player,rankTag) {
     const synced = await syncRankState(player);
     if (synced.status !== "ok") return synced;
     return updateBadgeRecord(player,record => {
+        const currentTags = readRankTags(player);
+        if (currentTags.status !== "ok") return currentTags;
+        if (!currentTags.all.includes(rankTag)) return { status: "error",reason: "rank_not_owned" };
         if (locked) {
-            if (!record.rankState.lockedOrder.includes(rankTag)) return false;
+            try {
+                if (!player.hasTag(ADMIN_TAG)) return { status: "error",reason: "locked_rank_permission_required" };
+            } catch {
+                return { status: "error",reason: "locked_rank_permission_check_failed" };
+            }
+            if (!record.rankState.lockedOrder.includes(rankTag)) return { status: "error",reason: "rank_not_synced" };
             if (record.rankState.selectedLocked === rankTag) return false;
             record.rankState.selectedLocked = rankTag;
         } else {
-            if (!record.rankState.normalOrder.includes(rankTag)) return false;
+            if (!record.rankState.normalOrder.includes(rankTag)) return { status: "error",reason: "rank_not_synced" };
             if (record.rankState.selectedNormal === rankTag) return false;
             record.rankState.selectedNormal = rankTag;
         }
