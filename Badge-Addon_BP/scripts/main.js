@@ -766,6 +766,7 @@ function updateMovementDistance() {
 
 function saveMovementDistances() {
     for (const player of world.getAllPlayers()) {
+        if (!isBadgeStateLoaded(player)) continue;
         const pending = pendingDistances.get(player.id) ?? 0;
         if (pending > 0) {
             const total = getNumberProperty(player, DISTANCE_PROPERTY) + pending;
