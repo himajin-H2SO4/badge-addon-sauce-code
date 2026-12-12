@@ -99,6 +99,13 @@ function buildPlayerRecordV4(payload) {
         badges: {
             ownedIds: [...new Set(payload.badgeOwnership)],
             rankTagsAtMigration: [...new Set(payload.rankOwnershipTags)],
+            rankState: {
+                normalOrder: payload.rankOwnershipTags.filter(tag => !tag.endsWith("_locked")),
+                lockedOrder: payload.rankOwnershipTags.filter(tag => tag.endsWith("_locked")),
+                selectedNormal: payload.rankOwnershipTags.find(tag => !tag.endsWith("_locked")) ?? null,
+                selectedLocked: payload.rankOwnershipTags.find(tag => tag.endsWith("_locked")) ?? null,
+                displayEnabled: true
+            },
             displayOrderLegacy: null,
             displayOrderLegacyRaw: null,
             legacyMetadata: {}
@@ -177,6 +184,15 @@ function validatePlayerRecordV4(record) {
     if (!validatePropertyMap(badges.legacyMetadata)) return false;
     if (!validateStringArray(badges.ownedIds) || new Set(badges.ownedIds).size !== badges.ownedIds.length) return false;
     if (!validateStringArray(badges.rankTagsAtMigration) || new Set(badges.rankTagsAtMigration).size !== badges.rankTagsAtMigration.length) return false;
+    const rankState = badges.rankState;
+    if (!isObject(rankState)) return false;
+    if (!validateStringArray(rankState.normalOrder) || new Set(rankState.normalOrder).size !== rankState.normalOrder.length) return false;
+    if (!validateStringArray(rankState.lockedOrder) || new Set(rankState.lockedOrder).size !== rankState.lockedOrder.length) return false;
+    if (rankState.normalOrder.some(tag => !tag.startsWith("rank_") || tag.endsWith("_locked"))) return false;
+    if (rankState.lockedOrder.some(tag => !tag.startsWith("rank_") || !tag.endsWith("_locked"))) return false;
+    if (rankState.selectedNormal !== null && !rankState.normalOrder.includes(rankState.selectedNormal)) return false;
+    if (rankState.selectedLocked !== null && !rankState.lockedOrder.includes(rankState.selectedLocked)) return false;
+    if (typeof rankState.displayEnabled !== "boolean") return false;
     if (badges.displayOrderLegacy !== null && !validateStringArray(badges.displayOrderLegacy)) return false;
     if (badges.displayOrderLegacyRaw !== null && typeof badges.displayOrderLegacyRaw !== "string") return false;
     const integrations = record.records.integrations;
