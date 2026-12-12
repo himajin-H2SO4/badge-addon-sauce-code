@@ -858,6 +858,8 @@ function saveMovementDistances() {
 }
 
 function revokeConditionBadge(player,id,reason) {
+    const badgeDefinition = BADGES.find(badge => badge.id === id);
+    if (!badgeDefinition || badgeDefinition.permanent !== false) return false;
     if (!ownsBadge(player,id)) return false;
     if (!saveOwnedBadgeIds(player, getOwnedBadgeIds(player).filter(badgeId => badgeId !== id))) return false;
     appendBadgeManagementHistory(player,{type:"badge_revoked",badgeId:id,reason,admin:"system",at:Date.now()});
@@ -2001,11 +2003,16 @@ async function showEncyclopedia(player) {
     const earnedAtText = typeof earnedAt === "number"
         ? `\n§7獲得日時: ${new Date(earnedAt).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})}`
         : "";
+    const rarity = badge.rarity ?? "common";
+    const rarityColor = badge.rarityColor ?? "§f";
+    const permanenceText = badge.permanent === false ? "条件を失うと解除" : "永久保持";
 
     const detail = new ActionFormData()
         .title(badge.name)
         .body(
             `${ownedIds.has(badge.id) ? "§a獲得済み" : "§7未獲得"}
+§7レアリティ: ${rarityColor}${rarity}
+§7保持方式: ${permanenceText}
 §7条件: ${badge.condition}${earnedAtText}`
         )
         .button("§0戻る");
