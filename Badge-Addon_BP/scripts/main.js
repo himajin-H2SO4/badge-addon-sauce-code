@@ -40,6 +40,9 @@ const DISPLAY_PROPERTY = "badge:display_order_v1";
 const PROFILE_PUBLIC_PROPERTY = "badge:profile_public_v1";
 const STATS_PUBLIC_PROPERTY = "badge:stats_public_v1";
 const FIRST_JOIN_PROPERTY = "badge:first_join_v1";
+const PLAYER_SNAPSHOT_META_PREFIX = "badge:player_snapshot_meta:";
+const PLAYER_SNAPSHOT_CHUNK_PREFIX = "badge:player_snapshot_chunk:";
+const SNAPSHOT_CHUNK_BYTES = 30000;
 const WAS_OPERATOR_PROPERTY = "badge:was_operator_v1";
 
 const PLAYTIME_PROPERTY = "badge:playtime_seconds";
@@ -145,6 +148,141 @@ const glyphFor = id =>
     BADGE_ICONS[id] === undefined
         ? ""
         : String.fromCodePoint(BADGE_ICONS[id]);
+
+let snapshotSequence = 0;
+
+function bytesToHex(bytes) {
+    return Array.from(bytes,byte => byte.toString(16).padStart(2,"0")).join("");
+}
+
+function splitUtf8String(value,maxBytes) {
+    const chunks = [];
+    let current = "";
+    let currentBytes = 0;
+    for (const character of value) {
+        const size = toUtf8Bytes(character).length;
+        if (currentBytes + size > maxBytes && current.length > 0) {
+            chunks.push(current);
+            current = "";
+            currentBytes = 0;
+        }
+        current += character;
+        currentBytes += size;
+    }
+    if (current.length > 0 || chunks.length === 0) chunks.push(current);
+    return chunks;
+}
+
+function capturePlayerSnapshot(player) {
+    const properties = {};
+    for (const propertyId of player.getDynamicPropertyIds()) {
+        const value = player.getDynamicProperty(propertyId);
+        if (value !== undefined) properties[propertyId] = value;
+    }
+    return {
+        version:1,
+        playerId:player.id,
+        playerName:player.name,
+        capturedAt:Date.now(),
+        rankTags:player.getTags().filter(tag => tag.startsWith("rank_")),
+        properties
+    };
+}
+
+function savePlayerSnapshot(snapshot) {
+    const serialized = JSON.stringify(snapshot);
+    const chunks = splitUtf8String(serialized,SNAPSHOT_CHUNK_BYTES);
+    const metaId = `${PLAYER_SNAPSHOT_META_PREFIX}${snapshot.playerId}`;
+    const previousRaw = world.getDynamicProperty(metaId);
+    let previousMeta = null;
+    if (typeof previousRaw === "string") {
+        try {
+            previousMeta = JSON.parse(previousRaw);
+        } catch {}
+    }
+    const generation = `${Date.now().toString(36)}_${(++snapshotSequence).toString(36)}`;
+    const chunkIds = chunks.map((chunk,index) => `${PLAYER_SNAPSHOT_CHUNK_PREFIX}${snapshot.playerId}:${generation}:${index}`);
+    const checksum = bytesToHex(sha256Bytes(toUtf8Bytes(serialized)));
+    const writtenIds = [];
+
+    try {
+        for (let index = 0; index < chunks.length; index++) {
+            world.setDynamicProperty(chunkIds[index],chunks[index]);
+            if (world.getDynamicProperty(chunkIds[index]) !== chunks[index]) throw new Error("スナップショット断片の保存検証に失敗しました。");
+            writtenIds.push(chunkIds[index]);
+        }
+
+        const metadata = {
+            version:1,
+            playerId:snapshot.playerId,
+            playerName:snapshot.playerName,
+            generation,
+            chunkCount:chunks.length,
+            checksum,
+            capturedAt:snapshot.capturedAt,
+            firstJoin:typeof snapshot.properties[FIRST_JOIN_PROPERTY] === "number" ? snapshot.properties[FIRST_JOIN_PROPERTY] : snapshot.capturedAt
+        };
+        const metadataText = JSON.stringify(metadata);
+        world.setDynamicProperty(metaId,metadataText);
+        if (world.getDynamicProperty(metaId) !== metadataText) throw new Error("スナップショット管理情報の保存検証に失敗しました。");
+
+        if (previousMeta?.generation && Number.isInteger(previousMeta.chunkCount)) {
+            for (let index = 0; index < previousMeta.chunkCount; index++) {
+                world.setDynamicProperty(`${PLAYER_SNAPSHOT_CHUNK_PREFIX}${snapshot.playerId}:${previousMeta.generation}:${index}`,undefined);
+            }
+        }
+        return true;
+    } catch (error) {
+        for (const id of writtenIds) {
+            try {
+                world.setDynamicProperty(id,undefined);
+            } catch {}
+        }
+        console.warn(`[Badge] player snapshot save failed for ${snapshot.playerName}: ${error}`);
+        return false;
+    }
+}
+
+function readPlayerSnapshot(playerId) {
+    const rawMeta = world.getDynamicProperty(`${PLAYER_SNAPSHOT_META_PREFIX}${playerId}`);
+    if (typeof rawMeta !== "string") return undefined;
+    let metadata;
+    try {
+        metadata = JSON.parse(rawMeta);
+    } catch {
+        return undefined;
+    }
+    if (metadata.version !== 1 || metadata.playerId !== playerId || !Number.isInteger(metadata.chunkCount) || metadata.chunkCount < 1 || metadata.chunkCount > 1000) return undefined;
+
+    let serialized = "";
+    for (let index = 0; index < metadata.chunkCount; index++) {
+        const chunk = world.getDynamicProperty(`${PLAYER_SNAPSHOT_CHUNK_PREFIX}${playerId}:${metadata.generation}:${index}`);
+        if (typeof chunk !== "string") return undefined;
+        serialized += chunk;
+    }
+    if (bytesToHex(sha256Bytes(toUtf8Bytes(serialized))) !== metadata.checksum) return undefined;
+    try {
+        const snapshot = JSON.parse(serialized);
+        if (snapshot.version !== 1 || snapshot.playerId !== playerId || !snapshot.properties || typeof snapshot.properties !== "object") return undefined;
+        return snapshot;
+    } catch {
+        return undefined;
+    }
+}
+
+function getPlayerSnapshotMetadata() {
+    const results = [];
+    for (const id of world.getDynamicPropertyIds()) {
+        if (!id.startsWith(PLAYER_SNAPSHOT_META_PREFIX)) continue;
+        const raw = world.getDynamicProperty(id);
+        if (typeof raw !== "string") continue;
+        try {
+            const metadata = JSON.parse(raw);
+            if (metadata.version === 1 && typeof metadata.playerId === "string" && typeof metadata.playerName === "string") results.push(metadata);
+        } catch {}
+    }
+    return results;
+}
 
 function sha256Bytes(asciiOrUtf8Bytes) {
     const K = new Uint32Array([
@@ -2221,7 +2359,26 @@ world.afterEvents.playerSpawn.subscribe(event => {
 
 world.afterEvents.playerLeave.subscribe(event => {
     ownedBadgeCache.delete(event.playerId);
+    previousLocations.delete(event.playerId);
+    pendingDistances.delete(event.playerId);
 });
+
+if (world.beforeEvents?.playerLeave?.subscribe) {
+    world.beforeEvents.playerLeave.subscribe(event => {
+        let snapshot;
+        try {
+            snapshot = capturePlayerSnapshot(event.player);
+        } catch (error) {
+            console.warn(`[Badge] player snapshot capture failed: ${error}`);
+            return;
+        }
+        system.run(() => {
+            if (!savePlayerSnapshot(snapshot)) {
+                world.sendMessage(`§c[Badge] ${snapshot.playerName} のデータスナップショット保存に失敗しました。`);
+            }
+        });
+    });
+}
 
 world.afterEvents.itemUse.subscribe(event => {
     const player = event.source;
