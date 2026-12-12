@@ -1347,17 +1347,7 @@ async function checkViolationDecay(player) {
     const state = getViolationState(player);
     const today = getJSTDate();
     if (state.decayCheckDay === today) return { status: "ok",changed: false };
-    let elapsedPeriods = state.decayPeriods;
-    let reduction = 0;
-    if (state.lastAdd > 0) {
-        const elapsed = Math.floor((Date.now() - state.lastAdd) / VIOLATION_DECAY_MS);
-        const due = elapsed - state.decayPeriods;
-        if (due > 0) {
-            elapsedPeriods = elapsed;
-            reduction = Math.min(state.points,due);
-        }
-    }
-    const saved = await updateViolationDecay(player,today,elapsedPeriods,reduction);
+    const saved = await updateViolationDecay(player,today,Date.now(),VIOLATION_DECAY_MS);
     if (saved.status !== "ok") {
         if (!violationWarnings.has(player.id)) {
             console.warn(`[Badge] violation decay save failed for ${player.name}: ${saved.reason}`);
