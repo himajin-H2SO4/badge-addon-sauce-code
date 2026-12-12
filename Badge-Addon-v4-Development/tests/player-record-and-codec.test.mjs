@@ -91,3 +91,13 @@ test("record codec rejects schema failures and invalid chunk limits",() => {
     const encoded = encodeRecord({ value: 1 },() => true);
     assert.equal(decodeRecord(encoded,() => false).reason,"validation_failed");
 });
+
+test("player record validator rejects duplicate badge IDs and malformed violation indexes",() => {
+    const record = buildPlayerRecordV4(makePayload());
+    const duplicate = structuredClone(record);
+    duplicate.records.badges.ownedIds.push("alpha");
+    assert.equal(validatePlayerRecordV4(duplicate),false);
+    const invalidViolation = structuredClone(record);
+    invalidViolation.records.violations.records["not-an-index"] = "{}";
+    assert.equal(validatePlayerRecordV4(invalidViolation),false);
+});
