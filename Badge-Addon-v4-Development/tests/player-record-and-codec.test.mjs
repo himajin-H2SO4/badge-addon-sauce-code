@@ -395,6 +395,7 @@ import { getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrati
 import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "../../Badge-Addon_BP/scripts/progress-state-v4.js";
 import { calculateLoginDayUpdate } from "../../Badge-Addon_BP/scripts/login-state-v4.js";
 import { getLastLoginDate,getLoginStreak,getTotalLoginDays,loadStatsState,setLoginDayState,unloadStatsState } from "../../Badge-Addon_BP/scripts/stats-state-v4.js";
+import { applyViolationAdjustment,getViolationPoints,getViolationRecord,getViolationRecordCount,getViolationRecords,getViolationState,loadViolationState,unloadViolationState,updateViolationDecay,validateViolationPage,validateViolationSummary } from "../../Badge-Addon_BP/scripts/violation-state-v4.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
@@ -450,6 +451,11 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/getTotalLoginDays\(target\)/);
     assert.doesNotMatch(main,/LOGIN_DAYS_PROPERTY/);
     assert.doesNotMatch(main,/LAST_LOGIN_PROPERTY/);
+    assert.match(main,/loadViolationState\(player\)/);
+    assert.match(main,/applyViolationAdjustment\(target/);
+    assert.match(main,/getViolationRecords\(target,yieldMigrationTick\)/);
+    assert.doesNotMatch(main,/VIOLATION_POINTS_PROPERTY/);
+    assert.doesNotMatch(main,/VIOLATION_RECORD_PREFIX/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
@@ -974,4 +980,130 @@ test("stats adapter rejects invalid stored login dates without overwriting the r
     const loaded = await loadStatsState(player);
     assert.equal(loaded.status,"error");
     assert.equal(readPlayerRecord(player,"stats").value["badge:last_login_date"],"2026-02-30");
+});
+
+test("violation adapter loads paged records and persists additions, reductions, and decay",async() => {
+    const player = new MockPlayer();
+    player.id = "violation-adapter-player";
+    const record1 = { id: 1,timestamp: 1000,action: "addition",delta: 5,description: "first",admin: "admin",relatedId: 0 };
+    const record2 = { id: 2,timestamp: 2000,action: "manual_reduction",delta: -1,description: "second",admin: "admin",relatedId: 0 };
+    const page = { schema: "badge-v4-violation-page-v1",pageIndex: 0,entries: [
+        { id: "1",value: JSON.stringify(record1) },
+        { id: "2",value: JSON.stringify(record2) }
+    ] };
+    await writePlayerRecord(player,"violations",{
+        "server:violation_points": 4,
+        "server:violation_last_add": 1000,
+        "server:violation_decay_periods": 0,
+        "server:violation_decay_check_day": "2026-12-11",
+        recordCountLegacy: 2,
+        recordPageCount: 1,
+        records: {}
+    });
+    await writePlayerRecord(player,"violations_000000",page);
+    assert.equal((await loadViolationState(player)).status,"ok");
+    assert.equal(getViolationPoints(player),4);
+    assert.equal(getViolationRecordCount(player),2);
+    assert.deepEqual((await getViolationRecord(player,1)).record,record1);
+    const all = await getViolationRecords(player);
+    assert.equal(all.status,"ok");
+    assert.equal(all.records.length,2);
+    const added = await applyViolationAdjustment(player,3,{
+        action: "addition",
+        description: "third",
+        admin: "admin"
+    },{ lastAdd: 3000,resetDecay: true });
+    assert.equal(added.status,"ok");
+    assert.equal(getViolationPoints(player),7);
+    assert.equal(getViolationRecordCount(player),3);
+    assert.equal((await getViolationRecord(player,3)).record.action,"addition");
+    const decayed = await updateViolationDecay(player,"2026-12-12",1,2);
+    assert.equal(decayed.status,"ok");
+    assert.equal(getViolationPoints(player),5);
+    assert.equal(getViolationRecordCount(player),4);
+    assert.equal((await getViolationRecord(player,4)).record.action,"auto_reduction");
+    const reduced = await applyViolationAdjustment(player,-2,{
+        action: "manual_reduction",
+        description: "manual",
+        admin: "admin"
+    });
+    assert.equal(reduced.status,"ok");
+    assert.equal(getViolationPoints(player),3);
+    assert.equal(getViolationRecordCount(player),5);
+    await unloadViolationState(player.id);
+});
+
+test("violation adapter retries a page-first append without duplicating an uncommitted record",async() => {
+    const player = new MockPlayer();
+    player.id = "violation-retry-player";
+    const record = { id: 1,timestamp: 1000,action: "addition",delta: 2,description: "first",admin: "admin",relatedId: 0 };
+    await writePlayerRecord(player,"violations",{
+        "server:violation_points": 2,
+        recordCountLegacy: 1,
+        recordPageCount: 1,
+        records: {}
+    });
+    await writePlayerRecord(player,"violations_000000",{
+        schema: "badge-v4-violation-page-v1",
+        pageIndex: 0,
+        entries: [{ id: "1",value: JSON.stringify(record) }]
+    });
+    assert.equal((await loadViolationState(player)).status,"ok");
+    player.failKey = "badge:v4:rec:violations:slot:1:chunk:0";
+    const failed = await applyViolationAdjustment(player,1,{ action: "addition",description: "retry",admin: "admin" });
+    assert.equal(failed.status,"error");
+    assert.equal(getViolationPoints(player),2);
+    assert.equal(getViolationRecordCount(player),1);
+    player.failKey = null;
+    const retried = await applyViolationAdjustment(player,1,{ action: "addition",description: "retry",admin: "admin" });
+    assert.equal(retried.status,"ok");
+    assert.equal(getViolationPoints(player),3);
+    assert.equal(getViolationRecordCount(player),2);
+    assert.equal((await getViolationRecord(player,2)).record.description,"retry");
+    await unloadViolationState(player.id);
+});
+
+test("violation adapter writes a new page at the 64-record boundary",async() => {
+    const player = new MockPlayer();
+    player.id = "violation-page-boundary-player";
+    const entries = [];
+    for (let id = 1; id <= 64; id++) {
+        const record = { id,timestamp: id,action: "addition",delta: 1,description: "entry " + id,admin: "admin",relatedId: 0 };
+        entries.push({ id: String(id),value: JSON.stringify(record) });
+    }
+    await writePlayerRecord(player,"violations",{
+        "server:violation_points": 64,
+        recordCountLegacy: 64,
+        recordPageCount: 1,
+        records: {}
+    });
+    await writePlayerRecord(player,"violations_000000",{ schema: "badge-v4-violation-page-v1",pageIndex: 0,entries });
+    assert.equal((await loadViolationState(player)).status,"ok");
+    const saved = await applyViolationAdjustment(player,1,{ action: "addition",description: "entry 65",admin: "admin" });
+    assert.equal(saved.status,"ok");
+    assert.equal(getViolationRecordCount(player),65);
+    assert.equal((await getViolationRecord(player,65)).record.description,"entry 65");
+    assert.equal(readPlayerRecord(player,"violations").value.recordPageCount,2);
+    await unloadViolationState(player.id);
+});
+
+test("violation adapter detects malformed pages when they are accessed",async() => {
+    const player = new MockPlayer();
+    player.id = "violation-invalid-page-player";
+    await writePlayerRecord(player,"violations",{ recordCountLegacy: 1,recordPageCount: 1,records: {} });
+    await writePlayerRecord(player,"violations_000000",{ schema: "wrong",pageIndex: 0,entries: [] });
+    assert.equal((await loadViolationState(player)).status,"ok");
+    const record = await getViolationRecord(player,1);
+    assert.equal(record.status,"error");
+    assert.equal(record.reason,"violation_page_read_failed");
+    await unloadViolationState(player.id);
+});
+
+test("violation page and summary validators enforce page shape and count consistency",() => {
+    const record = { id: 1,timestamp: 100,action: "addition",delta: 2,description: "test",admin: "admin",relatedId: 0 };
+    const page = { schema: "badge-v4-violation-page-v1",pageIndex: 0,entries: [{ id: "1",value: JSON.stringify(record) }] };
+    assert.equal(validateViolationPage(page,0),true);
+    assert.equal(validateViolationPage({ ...page,entries: [{ id: "65",value: JSON.stringify({ ...record,id: 65 }) }] },0),false);
+    assert.equal(validateViolationSummary({ recordCountLegacy: 1,recordPageCount: 1,records: {} }),true);
+    assert.equal(validateViolationSummary({ recordCountLegacy: 65,recordPageCount: 1,records: {} }),false);
 });
