@@ -15,7 +15,7 @@ function validateMigrationState(value) {
         && typeof value.playerId === "string"
         && value.playerId.length > 0
         && value.sourceVersion === "3.0.0"
-        && (value.stage === "cleanup_pending" || value.stage === "complete")
+        && (value.stage === "writing" || value.stage === "cleanup_pending" || value.stage === "complete")
         && Number.isFinite(value.updatedAt)
         && value.updatedAt >= 0;
 }
@@ -82,7 +82,7 @@ function removeMigratedBadgeTags(player,ownedIds) {
     return { status: "ok" };
 }
 
-async function finishMigrationCleanup(player,record) {
+async function finishMigrationCleanup(player) {
     const verified = readAllPlayerRecords(player);
     if (verified.status !== "ok") return { status: "error",reason: "migration_records_not_verified",detail: verified };
     const removed = removeMigratedBadgeTags(player,verified.record.records.badges.ownedIds);
@@ -95,6 +95,31 @@ async function finishMigrationCleanup(player,record) {
         migratedBadgeCount: verified.record.records.badges.ownedIds.length,
         retainedUnknownBadgeTagCount: verified.record.records.legacy.unknownBadgeTags.length
     };
+}
+
+async function buildAndWriteLegacyRecords(player,knownBadgeIds) {
+    const snapshot = captureLegacyState(player,knownBadgeIds);
+    if (snapshot.status !== "ok") return { status: "error",reason: "legacy_snapshot_failed",detail: snapshot };
+    const payload = buildMigrationPayload(snapshot,knownBadgeIds);
+    if (payload.status !== "ok") return { status: "error",reason: "migration_payload_failed",detail: payload };
+    const record = buildPlayerRecordV4(payload);
+    if (!validatePlayerRecordV4(record)) return { status: "error",reason: "new_player_record_validation_failed" };
+    for (const group of RECORD_GROUPS) {
+        const written = await writePlayerRecord(player,group,record.records[group],isObject);
+        if (written.status !== "ok") {
+            return { status: "error",reason: "player_record_write_failed",group,detail: written };
+        }
+    }
+    const verified = readAllPlayerRecords(player);
+    if (verified.status !== "ok") {
+        return { status: "error",reason: "player_record_set_verification_failed",detail: verified };
+    }
+    for (const group of RECORD_GROUPS) {
+        if (JSON.stringify(verified.record.records[group]) !== JSON.stringify(record.records[group])) {
+            return { status: "error",reason: "player_record_content_mismatch",group };
+        }
+    }
+    return { status: "ok",record: verified.record };
 }
 
 async function runLegacyMigrationV4(player,knownBadgeIds = []) {
@@ -111,52 +136,26 @@ async function runLegacyMigrationV4(player,knownBadgeIds = []) {
     if (marker.status === "ok") {
         if (marker.value.playerId !== player.id) return { status: "error",reason: "migration_marker_player_mismatch" };
         if (marker.value.stage === "complete") return { status: "ok",reason: "already_migrated" };
-        if (marker.value.stage === "cleanup_pending") {
-            return finishMigrationCleanup(player);
-        }
+        if (marker.value.stage === "cleanup_pending") return finishMigrationCleanup(player);
     }
     const existing = readAllPlayerRecords(player);
-    if (existing.status === "error") {
+    if (existing.status === "error" && marker.status === "missing") {
         return { status: "error",reason: "existing_v4_records_unresolved",detail: existing };
     }
-    let record;
-    if (existing.status === "ok") {
-        record = existing.record;
-    } else {
-        const snapshot = captureLegacyState(player,knownBadgeIds);
-        if (snapshot.status !== "ok") {
-            return { status: "error",reason: "legacy_snapshot_failed",detail: snapshot };
-        }
-        const payload = buildMigrationPayload(snapshot,knownBadgeIds);
-        if (payload.status !== "ok") {
-            return { status: "error",reason: "migration_payload_failed",detail: payload };
-        }
-        record = buildPlayerRecordV4(payload);
-        if (!validatePlayerRecordV4(record)) {
-            return { status: "error",reason: "new_player_record_validation_failed" };
-        }
-        for (const group of RECORD_GROUPS) {
-            const written = await writePlayerRecord(player,group,record.records[group],isObject);
-            if (written.status !== "ok") {
-                return { status: "error",reason: "player_record_write_failed",group,detail: written };
-            }
-        }
-        const verified = readAllPlayerRecords(player);
-        if (verified.status !== "ok") {
-            return { status: "error",reason: "player_record_set_verification_failed",detail: verified };
-        }
-        for (const group of RECORD_GROUPS) {
-            if (JSON.stringify(verified.record.records[group]) !== JSON.stringify(record.records[group])) {
-                return { status: "error",reason: "player_record_content_mismatch",group };
-            }
-        }
-        record = verified.record;
+    if (marker.status === "missing" && existing.status === "ok") {
+        const pending = await writeMigrationState(player,"cleanup_pending");
+        if (pending.status !== "ok") return { status: "error",reason: "migration_pending_marker_failed",detail: pending };
+        return finishMigrationCleanup(player);
     }
+    if (marker.status === "missing" && existing.status === "missing") {
+        const writing = await writeMigrationState(player,"writing");
+        if (writing.status !== "ok") return { status: "error",reason: "migration_writing_marker_failed",detail: writing };
+    }
+    const built = await buildAndWriteLegacyRecords(player,knownBadgeIds);
+    if (built.status !== "ok") return built;
     const pending = await writeMigrationState(player,"cleanup_pending");
-    if (pending.status !== "ok") {
-        return { status: "error",reason: "migration_pending_marker_failed",detail: pending };
-    }
-    return finishMigrationCleanup(player,record);
+    if (pending.status !== "ok") return { status: "error",reason: "migration_pending_marker_failed",detail: pending };
+    return finishMigrationCleanup(player);
 }
 
 export {
