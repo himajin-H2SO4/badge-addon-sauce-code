@@ -116,3 +116,10 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Added `package.json` and `tests/player-record-and-codec.test.mjs` under this development directory.
 - Run from `Badge-Addon-v4-Development` with `npm test`. The suite imports the actual BP source modules and covers player-record mapping/retention, invalid payload rejection, UTF-8 chunk round trips, metadata corruption, and schema rejection.
 - The test suite is dependency-free and is intended for local regression checks. It does not emulate Minecraft APIs or replace Bedrock/Realm testing.
+
+### Regression test automation and stricter record validation
+
+- Added `.github/workflows/v4-dev-tests.yml` to run the development Node.js test suite on relevant pushes to `rebuild/v4.0.0-dev` and by manual dispatch.
+- Tightened `validatePlayerRecordV4`: badge IDs and rank tags must be unique nonempty strings; legacy display order and integration tags must be valid string arrays; violation indexes must be numeric keys with string JSON payloads; optional legacy violation count must be a nonnegative integer; preservation arrays are validated.
+- Added regression cases for duplicate badge IDs and malformed violation indexes.
+- The workflow file and test suite are committed and verified from GitHub. No workflow run was returned for the checked commits, so CI execution is not yet confirmed; do not treat the suite as CI-passing until a run result is available.
