@@ -7,6 +7,24 @@ const POINTER_SCHEMA = "badge-v4-record-pointer-v1";
 const CHUNK_BYTES = 8192;
 const MAX_CHUNKS = 64;
 const MAX_RECORD_ID_LENGTH = 32;
+const recordWriteQueues = new WeakMap();
+
+function enqueueRecordWrite(player,recordId,task) {
+    let queues = recordWriteQueues.get(player);
+    if (!queues) {
+        queues = new Map();
+        recordWriteQueues.set(player,queues);
+    }
+    const previous = queues.get(recordId) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(task);
+    queues.set(recordId,current);
+    return current.finally(() => {
+        if (queues.get(recordId) === current) {
+            queues.delete(recordId);
+            if (queues.size === 0) recordWriteQueues.delete(player);
+        }
+    });
+}
 
 function isValidRecordId(recordId) {
     return typeof recordId === "string"
@@ -91,7 +109,7 @@ function readPlayerRecord(player,recordId,validator = () => true) {
     },validator);
 }
 
-function writePlayerRecord(player,recordId,value,validator = () => true) {
+function writePlayerRecordUnlocked(player,recordId,value,validator = () => true) {
     if (!isValidRecordId(recordId)) return Promise.resolve({ status: "error",reason: "invalid_record_id" });
     const currentPointerResult = parseJsonValue(readValue(player,pointerId(recordId),"string"),validatePointer);
     if (currentPointerResult.status !== "ok" && currentPointerResult.status !== "missing") {
@@ -154,6 +172,11 @@ function writePlayerRecord(player,recordId,value,validator = () => true) {
         }
         return { status: "ok",revision: nextRevision,slot: nextSlot,chunkCount: encoded.chunkCount,totalBytes: encoded.totalBytes };
     });
+}
+
+function writePlayerRecord(player,recordId,value,validator = () => true) {
+    if (!isValidRecordId(recordId)) return Promise.resolve({ status: "error",reason: "invalid_record_id" });
+    return enqueueRecordWrite(player,recordId,() => writePlayerRecordUnlocked(player,recordId,value,validator));
 }
 
 export {
