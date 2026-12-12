@@ -1863,30 +1863,74 @@ async function showRankingPage(viewer,definition) {
 }
 
 async function showProfileList(viewer) {
-    const players = world.getAllPlayers().sort((a,b) => {
-        const aOrder = a.getDynamicProperty(FIRST_JOIN_PROPERTY);
-        const bOrder = b.getDynamicProperty(FIRST_JOIN_PROPERTY);
-        const aTime = typeof aOrder === "number" ? aOrder : Number.MAX_SAFE_INTEGER;
-        const bTime = typeof bOrder === "number" ? bOrder : Number.MAX_SAFE_INTEGER;
-        return aTime - bTime || a.name.localeCompare(b.name);
-    });
+    const onlinePlayers = world.getAllPlayers();
+    const onlineIds = new Set(onlinePlayers.map(player => player.id));
+    const entries = onlinePlayers.map(player => ({
+        id:player.id,
+        name:player.name,
+        online:true,
+        firstJoin:typeof player.getDynamicProperty(FIRST_JOIN_PROPERTY) === "number" ? player.getDynamicProperty(FIRST_JOIN_PROPERTY) : Number.MAX_SAFE_INTEGER,
+        player
+    }));
+
+    for (const metadata of getPlayerSnapshotMetadata()) {
+        if (onlineIds.has(metadata.playerId)) continue;
+        entries.push({
+            id:metadata.playerId,
+            name:metadata.playerName,
+            online:false,
+            firstJoin:typeof metadata.firstJoin === "number" ? metadata.firstJoin : Number.MAX_SAFE_INTEGER
+        });
+    }
+
+    entries.sort((a,b) => a.firstJoin - b.firstJoin || a.name.localeCompare(b.name));
     const form = new ActionFormData()
         .title("プロフィール")
         .body("プロフィールを確認するプレイヤーを選択してください。");
-    for (const target of players) {
-        form.button(`§0${target.name}`);
+    for (const entry of entries) {
+        form.button(`§0${entry.name} §7(${entry.online ? "オンライン" : "オフライン"})`);
     }
     form.button("§0戻る");
     const res = await form.show(viewer);
-    if (res.canceled || res.selection === players.length) return showMainMenu(viewer);
-    const target = players[res.selection];
+    if (res.canceled || res.selection === entries.length) return showMainMenu(viewer);
+    const target = entries[res.selection];
     if (!target) return showProfileList(viewer);
-    return showProfilePage(viewer,target);
+    if (target.online) return showProfilePage(viewer,target.player);
+    const snapshot = readPlayerSnapshot(target.id);
+    if (!snapshot) {
+        viewer.sendMessage("§cこのプレイヤーの保存データを読み取れませんでした。");
+        return showProfileList(viewer);
+    }
+    return showProfilePage(viewer,{id:target.id,name:target.name,snapshot});
+}
+
+function getSnapshotRankText(snapshot) {
+    const properties = snapshot.properties ?? {};
+    const order = Array.isArray(snapshot.rankTags) ? snapshot.rankTags : [];
+    const lockedRanks = order.filter(tag => tag.endsWith("_locked"));
+    if (lockedRanks.length > 0) {
+        const selected = properties[LOCKED_RANK_SELECTION_PROPERTY];
+        const tag = typeof selected === "string" && lockedRanks.includes(selected) ? selected : lockedRanks[0];
+        return formatRankTag(tag);
+    }
+    const normalRanks = order.filter(tag => !tag.endsWith("_locked"));
+    if (normalRanks.length > 0) {
+        const selected = properties[NORMAL_RANK_SELECTION_PROPERTY];
+        const tag = typeof selected === "string" && normalRanks.includes(selected) ? selected : normalRanks[0];
+        return formatRankTag(tag);
+    }
+    const rank = properties["badge:rank_display"];
+    return typeof rank === "string" && rank.length ? ` §b[${rank}]§r` : "";
 }
 
 async function showProfilePage(viewer,target) {
+    const isSnapshot = Boolean(target.snapshot);
+    const snapshot = isSnapshot ? target.snapshot : undefined;
+    const getTargetProperty = property => isSnapshot
+        ? snapshot.properties?.[property]
+        : target.getDynamicProperty(property);
     const isSelf = viewer.id === target.id;
-    if (!isSelf && target.getDynamicProperty(PROFILE_PUBLIC_PROPERTY) !== true) {
+    if (!isSelf && getTargetProperty(PROFILE_PUBLIC_PROPERTY) !== true) {
         const privateForm = new ActionFormData()
             .title("プロフィール")
             .body("このプレイヤーのプロフィールは非公開です。")
@@ -1895,28 +1939,55 @@ async function showProfilePage(viewer,target) {
         return showProfileList(viewer);
     }
 
-    const shownBadges = getDisplayOrder(target)
+    let ownedIds;
+    let displayIds;
+    if (isSnapshot) {
+        const rawOwned = getTargetProperty(OWNED_BADGES_PROPERTY);
+        try {
+            const parsed = JSON.parse(typeof rawOwned === "string" ? rawOwned : "[]");
+            ownedIds = new Set(Array.isArray(parsed) ? parsed.filter(id => typeof id === "string" && BADGES.some(badge => badge.id === id)) : []);
+        } catch {
+            ownedIds = new Set();
+        }
+        const rawDisplay = getTargetProperty(DISPLAY_PROPERTY);
+        try {
+            const parsed = JSON.parse(typeof rawDisplay === "string" ? rawDisplay : "[]");
+            displayIds = Array.isArray(parsed) ? parsed.filter(id => ownedIds.has(id)).slice(0,MAX_DISPLAY_BADGES) : [];
+        } catch {
+            displayIds = [];
+        }
+    } else {
+        ownedIds = new Set(getOwnedBadgeIds(target));
+        displayIds = getDisplayOrder(target);
+    }
+
+    const shownBadges = displayIds
         .map(id => BADGES.find(badge => badge.id === id))
         .filter(Boolean);
+    const rankText = (isSnapshot ? getSnapshotRankText(snapshot) : getRankText(target)).replace(/§./g,"").trim() || "なし";
     const lines = [
         `プレイヤー: ${target.name}`,
-        `ランク: ${getRankText(target).replace(/§./g,"").trim() || "なし"}`,
+        `状態: ${isSnapshot ? "オフライン" : "オンライン"}`,
+        `ランク: ${rankText}`,
         `表示中のバッジ: ${shownBadges.length}個`,
         shownBadges.length > 0 ? shownBadges.map(badge => badge.name).join("、") : "なし"
     ];
 
-    if (isSelf || target.getDynamicProperty(STATS_PUBLIC_PROPERTY) === true) {
-        const playHours = Math.floor(getNumberProperty(target,PLAYTIME_PROPERTY)/3600);
+    if (isSelf || getTargetProperty(STATS_PUBLIC_PROPERTY) === true) {
+        const number = property => {
+            const value = getTargetProperty(property);
+            return typeof value === "number" ? value : 0;
+        };
         lines.push(
             "",
             "統計",
-            `総プレイ時間: ${playHours}時間`,
-            `累計ログイン日数: ${getNumberProperty(target,LOGIN_DAYS_PROPERTY)}日`,
-            `連続ログイン日数: ${getNumberProperty(target,LOGIN_STREAK_PROPERTY)}日`,
-            `設置ブロック数: ${getNumberProperty(target,PLACE_PROPERTY)}個`,
-            `破壊ブロック数: ${getNumberProperty(target,BROKEN_PROPERTY)}個`,
-            `移動距離: ${Math.floor(getNumberProperty(target,DISTANCE_PROPERTY))}m`,
-            `獲得バッジ数: ${getOwnedBadges(target).length}個`
+            `総プレイ時間: ${Math.floor(number(PLAYTIME_PROPERTY)/3600)}時間`,
+            `累計ログイン日数: ${number(LOGIN_DAYS_PROPERTY)}日`,
+            `連続ログイン日数: ${number(LOGIN_STREAK_PROPERTY)}日`,
+            `設置ブロック数: ${number(PLACE_PROPERTY)}個`,
+            `破壊ブロック数: ${number(BROKEN_PROPERTY)}個`,
+            `移動距離: ${Math.floor(number(DISTANCE_PROPERTY))}m`,
+            `獲得バッジ数: ${ownedIds.size}個`
         );
     } else {
         lines.push("", "統計: 非公開");
