@@ -565,51 +565,97 @@ function restorePlayerSnapshot(player,snapshot) {
 }
 
 function restoreManualBackup(admin,backupId) {
-    if (!admin.hasTag(ADMIN_TAG)) return {success:false,reason:"permission"};
+    if (!admin.hasTag(ADMIN_TAG)) return {success:false,reason:"permission",restored:0,queued:0,failed:0};
     const rawMeta = world.getDynamicProperty(`${MANUAL_BACKUP_PREFIX}${backupId}:meta`);
-    if (typeof rawMeta !== "string") return {success:false,reason:"missing"};
+    if (typeof rawMeta !== "string") return {success:false,reason:"missing",restored:0,queued:0,failed:0};
+    let backupMetadata;
     try {
-        const metadata = JSON.parse(rawMeta);
-        if (metadata.version !== 1 || metadata.id !== backupId) return {success:false,reason:"invalid"};
+        backupMetadata = JSON.parse(rawMeta);
+        if (backupMetadata.version !== 1 || backupMetadata.id !== backupId) return {success:false,reason:"invalid",restored:0,queued:0,failed:0};
     } catch {
-        return {success:false,reason:"invalid"};
+        return {success:false,reason:"invalid",restored:0,queued:0,failed:0};
     }
+
     const rawPlayers = world.getDynamicProperty(`${MANUAL_BACKUP_PREFIX}${backupId}:players`);
-    if (typeof rawPlayers !== "string") return {success:false,reason:"missing"};
+    if (typeof rawPlayers !== "string") return {success:false,reason:"missing",restored:0,queued:0,failed:0};
     let playerIds;
     try {
         playerIds = JSON.parse(rawPlayers);
     } catch {
-        return {success:false,reason:"invalid"};
+        return {success:false,reason:"invalid",restored:0,queued:0,failed:0};
     }
-    if (!Array.isArray(playerIds) || playerIds.some(id => typeof id !== "string") || new Set(playerIds).size !== playerIds.length) return {success:false,reason:"invalid"};
+    if (!Array.isArray(playerIds) || playerIds.some(id => typeof id !== "string") || new Set(playerIds).size !== playerIds.length) {
+        return {success:false,reason:"invalid",restored:0,queued:0,failed:0};
+    }
+
     const snapshots = [];
     for (const playerId of playerIds) {
         const snapshot = readManualBackupPlayer(backupId,playerId);
         if (!snapshot) return {success:false,reason:"corrupt",restored:0,queued:0,failed:playerIds.length};
         snapshots.push({playerId,snapshot});
     }
+
     const onlinePlayers = new Map(world.getAllPlayers().map(player => [player.id,player]));
-    let restored = 0;
-    let queued = 0;
-    let failed = 0;
-    for (const {playerId,snapshot} of snapshots) {
-        const player = onlinePlayers.get(playerId);
-        if (player) {
-            if (restorePlayerSnapshot(player,snapshot)) restored++;
-            else failed++;
-        } else {
+    const onlinePlans = snapshots.filter(entry => onlinePlayers.has(entry.playerId));
+    const offlinePlans = snapshots.filter(entry => !onlinePlayers.has(entry.playerId));
+    const rollbackSnapshots = new Map();
+
+    for (const plan of onlinePlans) {
+        const player = onlinePlayers.get(plan.playerId);
+        let rollback;
+        try {
+            rollback = capturePlayerSnapshot(player);
+        } catch (error) {
+            return {success:false,reason:"preprotect",restored:0,queued:0,failed:1};
+        }
+        if (!savePlayerSnapshot(rollback)) {
+            return {success:false,reason:"preprotect",restored:0,queued:0,failed:1};
+        }
+        rollbackSnapshots.set(plan.playerId,rollback);
+    }
+
+    const restoredIds = [];
+    const queuedIds = [];
+    const rollbackRestoredPlayers = () => {
+        let rollbackFailed = 0;
+        for (const playerId of restoredIds) {
+            const player = onlinePlayers.get(playerId);
+            const rollback = rollbackSnapshots.get(playerId);
+            if (!player || !rollback || !restorePlayerSnapshot(player,rollback)) rollbackFailed++;
+        }
+        for (const playerId of queuedIds) {
             try {
-                world.setDynamicProperty(`${PENDING_RESTORE_PREFIX}${playerId}`,backupId);
-                if (world.getDynamicProperty(`${PENDING_RESTORE_PREFIX}${playerId}`) !== backupId) throw new Error("復元予約の検証に失敗しました。");
-                queued++;
-            } catch {
-                failed++;
-            }
+                world.setDynamicProperty(`${PENDING_RESTORE_PREFIX}${playerId}`,undefined);
+            } catch {}
+        }
+        return rollbackFailed;
+    };
+
+    for (const plan of onlinePlans) {
+        const player = onlinePlayers.get(plan.playerId);
+        if (!restorePlayerSnapshot(player,plan.snapshot)) {
+            const rollbackFailed = rollbackRestoredPlayers();
+            appendSystemLog("backup_restore_failed",`バックアップ ${backupId} の復元に失敗。ロールバック失敗 ${rollbackFailed}人`,admin.name);
+            return {success:false,reason:"restore",restored:0,queued:0,failed:1 + rollbackFailed};
+        }
+        restoredIds.push(plan.playerId);
+    }
+
+    for (const plan of offlinePlans) {
+        const key = `${PENDING_RESTORE_PREFIX}${plan.playerId}`;
+        try {
+            world.setDynamicProperty(key,backupId);
+            if (world.getDynamicProperty(key) !== backupId) throw new Error("復元予約の検証に失敗しました。");
+            queuedIds.push(plan.playerId);
+        } catch {
+            const rollbackFailed = rollbackRestoredPlayers();
+            appendSystemLog("backup_restore_failed",`バックアップ ${backupId} の復元予約に失敗。ロールバック失敗 ${rollbackFailed}人`,admin.name);
+            return {success:false,reason:"queue",restored:0,queued:0,failed:1 + rollbackFailed};
         }
     }
-    appendSystemLog("backup_restored",`バックアップ ${backupId} を復元。オンライン ${restored}人 / 次回参加時 ${queued}人 / 失敗 ${failed}人`,admin.name);
-    return {success:failed === 0,restored,queued,failed};
+
+    appendSystemLog("backup_restored",`バックアップ ${backupId} を復元。オンライン ${restoredIds.length}人 / 次回参加時 ${queuedIds.length}人 / 失敗 0人`,admin.name);
+    return {success:true,restored:restoredIds.length,queued:queuedIds.length,failed:0};
 }
 
 function applyPendingRestore(player) {
