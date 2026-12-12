@@ -46,6 +46,11 @@ const PLAYER_REGISTRY_PREFIX = "badge:player_registry:";
 const MANUAL_BACKUP_INDEX_PROPERTY = "badge:manual_backup_index_v1";
 const MANUAL_BACKUP_PREFIX = "badge:manual_backup_v1:";
 const PENDING_RESTORE_PREFIX = "badge:pending_restore_v1:";
+const SYSTEM_LOG_PREFIX = "badge:system_log_entry_";
+const SYSTEM_LOG_NEXT_PROPERTY = "badge:system_log_next_v1";
+const SYSTEM_LOG_COUNT_PROPERTY = "badge:system_log_count_v1";
+const SYSTEM_LOG_LIMIT = 500;
+const MAINTENANCE_PROPERTY = "badge:maintenance_mode_v1";
 const SNAPSHOT_CHUNK_BYTES = 30000;
 const MAX_MANUAL_BACKUPS = 5;
 const WAS_OPERATOR_PROPERTY = "badge:was_operator_v1";
@@ -843,6 +848,68 @@ function unlinkDiscord(player, { notifyPlayer = true } = {}) {
     }
 
     return true;
+}
+
+function isMaintenanceMode() {
+    return world.getDynamicProperty(MAINTENANCE_PROPERTY) === true;
+}
+
+function setMaintenanceMode(enabled,admin) {
+    world.setDynamicProperty(MAINTENANCE_PROPERTY,enabled === true);
+    const verified = world.getDynamicProperty(MAINTENANCE_PROPERTY) === (enabled === true);
+    if (verified) appendSystemLog("maintenance",enabled ? "メンテナンスモードを有効化" : "メンテナンスモードを解除",admin?.name ?? "システム");
+    return verified;
+}
+
+function appendSystemLog(type,message,actor = "システム") {
+    try {
+        const nextIndex = Math.max(0,Math.min(SYSTEM_LOG_LIMIT - 1,Math.floor(Number(world.getDynamicProperty(SYSTEM_LOG_NEXT_PROPERTY)) || 0)));
+        const count = Math.max(0,Math.min(SYSTEM_LOG_LIMIT,Math.floor(Number(world.getDynamicProperty(SYSTEM_LOG_COUNT_PROPERTY)) || 0)));
+        const now = Date.now();
+        const timestamp = new Date(now + 9 * 60 * 60 * 1000).toISOString().replace("T"," ").slice(0,19);
+        const entry = {at:now,timestamp,type:String(type),actor:String(actor),message:String(message)};
+        const key = `${SYSTEM_LOG_PREFIX}${nextIndex}`;
+        const serialized = JSON.stringify(entry);
+        world.setDynamicProperty(key,serialized);
+        if (world.getDynamicProperty(key) !== serialized) return false;
+        world.setDynamicProperty(SYSTEM_LOG_NEXT_PROPERTY,(nextIndex + 1) % SYSTEM_LOG_LIMIT);
+        world.setDynamicProperty(SYSTEM_LOG_COUNT_PROPERTY,Math.min(count + 1,SYSTEM_LOG_LIMIT));
+        return true;
+    } catch (error) {
+        console.warn(`[Badge] system log write failed: ${error}`);
+        return false;
+    }
+}
+
+function getSystemLogs() {
+    const count = Math.max(0,Math.min(SYSTEM_LOG_LIMIT,Math.floor(Number(world.getDynamicProperty(SYSTEM_LOG_COUNT_PROPERTY)) || 0)));
+    const nextIndex = Math.max(0,Math.min(SYSTEM_LOG_LIMIT - 1,Math.floor(Number(world.getDynamicProperty(SYSTEM_LOG_NEXT_PROPERTY)) || 0)));
+    const start = count >= SYSTEM_LOG_LIMIT ? nextIndex : 0;
+    const entries = [];
+    for (let offset = 0; offset < count; offset++) {
+        const index = (start + offset) % SYSTEM_LOG_LIMIT;
+        const raw = world.getDynamicProperty(`${SYSTEM_LOG_PREFIX}${index}`);
+        if (typeof raw !== "string") continue;
+        try {
+            const entry = JSON.parse(raw);
+            if (typeof entry.timestamp === "string" && typeof entry.message === "string") entries.push(entry);
+        } catch {}
+    }
+    return entries;
+}
+
+async function showSystemLogs(admin) {
+    if (!admin.hasTag(ADMIN_TAG)) return;
+    const entries = getSystemLogs().slice(-20).reverse();
+    const body = entries.length > 0
+        ? entries.map(entry => `§7[${entry.timestamp}] §f[${entry.type}] ${entry.actor}: ${entry.message}`).join("\n\n")
+        : "システムログはありません。";
+    const form = new ActionFormData()
+        .title("システムログ")
+        .body(`${body}\n\n§7保存上限: ${SYSTEM_LOG_LIMIT}件 / 古い記録から自動的に上書き`)
+        .button("§0戻る");
+    await form.show(admin);
+    return showAdminMenu(admin);
 }
 
 function getNumberProperty(player, property) {
@@ -2124,6 +2191,10 @@ async function showStatistics(player) {
 }
 
 async function showMainMenu(player) {
+    if (isMaintenanceMode() && !player.hasTag(ADMIN_TAG)) {
+        player.sendMessage("§e[Badge] 現在メンテナンス中のため、プレイヤーメニューを利用できません。");
+        return;
+    }
     const actions = [
         { label: "§0バッジ一覧", run: () => showOwnedBadges(player) },
         { label: "§0表示設定", run: () => showDisplaySettings(player) },
@@ -2644,6 +2715,8 @@ async function showAdminMenu(player) {
         .button("§0Discord連携を解除")
         .button("§0手動バックアップを作成")
         .button("§0バックアップから復元")
+        .button(`§0メンテナンスモード: ${isMaintenanceMode() ? "ON" : "OFF"}`)
+        .button("§0システムログ")
         .button("§0戻る");
 
     const res = await form.show(player);
@@ -2655,6 +2728,12 @@ async function showAdminMenu(player) {
     if (res.selection === 4) return showDiscordUnlinkPlayerList(player);
     if (res.selection === 5) return showManualBackupCreate(player);
     if (res.selection === 6) return showManualBackupList(player);
+    if (res.selection === 7) {
+        const nextMode = !isMaintenanceMode();
+        if (setMaintenanceMode(nextMode,player)) player.sendMessage(nextMode ? "§eメンテナンスモードを有効にしました。" : "§aメンテナンスモードを解除しました。");
+        return showAdminMenu(player);
+    }
+    if (res.selection === 8) return showSystemLogs(player);
     return showMainMenu(player);
 }
 
@@ -2885,6 +2964,10 @@ world.afterEvents.itemUse.subscribe(event => {
     }
 
     if (event.itemStack.typeId !== MENU_ITEM_ID) return;
+    if (isMaintenanceMode() && !player.hasTag(ADMIN_TAG)) {
+        player.sendMessage("§e[Badge] 現在メンテナンス中のため、プレイヤーメニューを利用できません。");
+        return;
+    }
     system.run(() => {
         showMainMenu(player).catch(error => {
             console.warn(`[Badge] menu error: ${error}`);
