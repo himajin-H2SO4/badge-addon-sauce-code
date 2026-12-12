@@ -17,6 +17,7 @@ function makePayload() {
             "badge:playtime_seconds": 120,
             "badge:display_order_v1": "[\"alpha\",\"beta\"]",
             "badge:public_profile": false,
+            "badge:discord_linked_v1": true,
             "badge:discord_username_v1": "example_user",
             "server:violation_points": 4,
             "server:violation_record_count": 1,
@@ -47,6 +48,7 @@ test("player record groups known legacy values and retains unknown values",() =>
     assert.equal(record.records.badges.displayOrderLegacyRaw,"[\"alpha\",\"beta\"]");
     assert.equal(record.records.profile["badge:public_profile"],false);
     assert.equal(record.records.integrations["badge:discord_username_v1"],"example_user");
+    assert.deepEqual(record.records.integrations.discord,{ linked: true,username: "example_user" });
     assert.deepEqual(record.records.integrations.legacyTags,["luminote_installed"]);
     assert.deepEqual(record.records.legacy.rawTags,["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","future_tag"]);
     assert.deepEqual(record.records.legacy.progressTags,["stamp_1"]);
@@ -389,7 +391,7 @@ import { readFileSync } from "node:fs";
 import { BADGES } from "../../Badge-Addon_BP/scripts/badges.js";
 import { getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "../../Badge-Addon_BP/scripts/rank-state-v4.js";
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "../../Badge-Addon_BP/scripts/profile-state-v4.js";
-import { getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "../../Badge-Addon_BP/scripts/integration-state-v4.js";
+import { getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "../../Badge-Addon_BP/scripts/integration-state-v4.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
@@ -416,6 +418,9 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/setLuminoteVolume\(player,res\.formValues/);
     assert.doesNotMatch(main,/LUMINOTE_DISABLED_TAG/);
     assert.doesNotMatch(main,/LUMINOTE_VOLUME_TAG_PREFIX/);
+    assert.match(main,/setDiscordLinkState\(player,true,verifiedUsername\)/);
+    assert.doesNotMatch(main,/getDynamicProperty\(DISCORD_LINKED_PROPERTY\)/);
+    assert.doesNotMatch(main,/setDynamicProperty\(DISCORD_LINKED_PROPERTY/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
@@ -620,4 +625,35 @@ test("integration adapter upgrades existing v4 records from preserved legacy Lum
     assert.equal(getLuminoteMusicOff(player),true);
     assert.equal(getLuminoteVolume(player),70);
     assert.deepEqual(readPlayerRecord(player,"integrations").value.luminote,{ musicOff: true,volume: 70 });
+});
+
+test("Discord linkage state is migrated and persisted through the integration record",async() => {
+    const player = new MockPlayer();
+    const payload = makePayload();
+    const record = buildPlayerRecordV4(payload);
+    assert.equal(record.records.integrations.discord.linked,true);
+    assert.equal(record.records.integrations.discord.username,"example_user");
+    await writePlayerRecord(player,"integrations",record.records.integrations);
+    assert.equal((await loadIntegrationState(player)).status,"ok");
+    assert.deepEqual(getDiscordLinkState(player),{ linked: true,username: "example_user" });
+    const changed = await setDiscordLinkState(player,false,"");
+    assert.equal(changed.status,"ok");
+    assert.deepEqual(getDiscordLinkState(player),{ linked: false,username: "" });
+    assert.deepEqual(readPlayerRecord(player,"integrations").value.discord,{ linked: false,username: "" });
+    player.failKey = "badge:v4:rec:integrations:slot:1:chunk:0";
+    const failed = await setDiscordLinkState(player,true,"another_user");
+    assert.equal(failed.status,"error");
+    assert.deepEqual(getDiscordLinkState(player),{ linked: false,username: "" });
+});
+
+test("integration adapter upgrades older records with Discord legacy properties",async() => {
+    const player = new MockPlayer();
+    await writePlayerRecord(player,"integrations",{
+        "badge:discord_linked_v1": true,
+        "badge:discord_username_v1": "legacy_user",
+        legacyTags: ["luminote_installed"]
+    });
+    assert.equal((await loadIntegrationState(player)).status,"ok");
+    assert.deepEqual(getDiscordLinkState(player),{ linked: true,username: "legacy_user" });
+    assert.deepEqual(readPlayerRecord(player,"integrations").value.discord,{ linked: true,username: "legacy_user" });
 });
