@@ -1938,7 +1938,6 @@ async function showAdminMenu(player) {
         .button("§0バグ報告承認数を追加")
         .button("§0バッジ考案採用数を管理")
         .button("§0荒らし通報認証数を管理")
-        .button("§0バッジを手動付与")
         .button("§0Discord連携を解除")
         .button("§0戻る");
 
