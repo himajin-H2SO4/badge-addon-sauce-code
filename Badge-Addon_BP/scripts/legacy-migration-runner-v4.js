@@ -6,8 +6,31 @@ import { readPlayerRecord,writePlayerRecord } from "./record-store-v4.js";
 
 const MIGRATION_STATE_PROPERTY = "badge:v4:migration_state";
 const MIGRATION_STATE_SCHEMA = "badge-v4-migration-state-v1";
+const VIOLATION_PAGE_SCHEMA = "badge-v4-violation-page-v1";
+const MAX_VIOLATION_RECORDS_PER_PAGE = 64;
+const MAX_VIOLATION_PAGES = 10000;
 const RECORD_GROUPS = ["stats","badges","progress","profile","integrations","violations","legacy"];
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+function violationPageId(index) {
+    return "violations_" + String(index).padStart(6,"0");
+}
+
+function validateViolationPage(value,expectedIndex) {
+    if (!isObject(value) || value.schema !== VIOLATION_PAGE_SCHEMA || value.pageIndex !== expectedIndex) return false;
+    if (!Array.isArray(value.entries) || value.entries.length > MAX_VIOLATION_RECORDS_PER_PAGE) return false;
+    const seen = new Set();
+    for (const entry of value.entries) {
+        if (!isObject(entry) || typeof entry.id !== "string" || !/^[1-9]\d*$/.test(entry.id) || typeof entry.value !== "string" || seen.has(entry.id)) return false;
+        try {
+            if (!isObject(JSON.parse(entry.value))) return false;
+        } catch {
+            return false;
+        }
+        seen.add(entry.id);
+    }
+    return true;
+}
 
 function validateMigrationState(value) {
     return isObject(value)
@@ -39,6 +62,24 @@ function readAllPlayerRecords(player) {
     if (presentCount !== RECORD_GROUPS.length) {
         return { status: "error",reason: "partial_player_record_set",presentCount,expectedCount: RECORD_GROUPS.length };
     }
+    const violations = records.violations;
+    if (!Number.isInteger(violations.recordPageCount) || violations.recordPageCount < 0 || violations.recordPageCount > MAX_VIOLATION_PAGES) {
+        return { status: "error",reason: "invalid_violation_page_count" };
+    }
+    const mergedRecords = { ...violations.records };
+    for (let pageIndex = 0; pageIndex < violations.recordPageCount; pageIndex++) {
+        const pageResult = readPlayerRecord(player,violationPageId(pageIndex),value => validateViolationPage(value,pageIndex));
+        if (pageResult.status !== "ok") {
+            return { status: "error",reason: "violation_page_read_failed",pageIndex,detail: pageResult };
+        }
+        for (const entry of pageResult.value.entries) {
+            if (Object.prototype.hasOwnProperty.call(mergedRecords,entry.id)) {
+                return { status: "error",reason: "duplicate_violation_record_index",index: entry.id };
+            }
+            mergedRecords[entry.id] = entry.value;
+        }
+    }
+    violations.records = mergedRecords;
     const record = {
         status: "ok",
         format: "badge-v4-player-record-v1",
@@ -97,6 +138,25 @@ async function finishMigrationCleanup(player) {
     };
 }
 
+function createViolationPages(record) {
+    const entries = Object.entries(record.records.violations.records).sort((a,b) => Number(a[0]) - Number(b[0]));
+    const pages = [];
+    for (let offset = 0; offset < entries.length; offset += MAX_VIOLATION_RECORDS_PER_PAGE) {
+        const pageIndex = pages.length;
+        pages.push({
+            id: violationPageId(pageIndex),
+            value: {
+                schema: VIOLATION_PAGE_SCHEMA,
+                pageIndex,
+                entries: entries.slice(offset,offset + MAX_VIOLATION_RECORDS_PER_PAGE).map(([id,value]) => ({ id,value }))
+            }
+        });
+    }
+    if (pages.length > MAX_VIOLATION_PAGES) return { status: "error",reason: "too_many_violation_pages" };
+    record.records.violations.recordPageCount = pages.length;
+    return { status: "ok",pages };
+}
+
 async function buildAndWriteLegacyRecords(player,knownBadgeIds) {
     const snapshot = captureLegacyState(player,knownBadgeIds);
     if (snapshot.status !== "ok") return { status: "error",reason: "legacy_snapshot_failed",detail: snapshot };
@@ -104,8 +164,23 @@ async function buildAndWriteLegacyRecords(player,knownBadgeIds) {
     if (payload.status !== "ok") return { status: "error",reason: "migration_payload_failed",detail: payload };
     const record = buildPlayerRecordV4(payload);
     if (!validatePlayerRecordV4(record)) return { status: "error",reason: "new_player_record_validation_failed" };
+    const pageResult = createViolationPages(record);
+    if (pageResult.status !== "ok") return pageResult;
+    for (const page of pageResult.pages) {
+        const written = await writePlayerRecord(player,page.id,page.value,value => validateViolationPage(value,page.value.pageIndex));
+        if (written.status !== "ok") {
+            return { status: "error",reason: "violation_page_write_failed",pageId: page.id,detail: written };
+        }
+    }
+    const groupsForStorage = {
+        ...record.records,
+        violations: {
+            ...record.records.violations,
+            records: {}
+        }
+    };
     for (const group of RECORD_GROUPS) {
-        const written = await writePlayerRecord(player,group,record.records[group],isObject);
+        const written = await writePlayerRecord(player,group,groupsForStorage[group],isObject);
         if (written.status !== "ok") {
             return { status: "error",reason: "player_record_write_failed",group,detail: written };
         }
@@ -159,6 +234,7 @@ async function runLegacyMigrationV4(player,knownBadgeIds = []) {
 }
 
 export {
+    MAX_VIOLATION_RECORDS_PER_PAGE,
     MIGRATION_STATE_PROPERTY,
     RECORD_GROUPS,
     readAllPlayerRecords,
