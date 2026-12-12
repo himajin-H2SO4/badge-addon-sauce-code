@@ -425,6 +425,8 @@ function createManualBackup(admin) {
     const writtenIds = [];
     const onlinePlayers = new Map(world.getAllPlayers().map(player => [player.id,player]));
     const registry = getPlayerRegistry();
+    const previousIndexRaw = world.getDynamicProperty(MANUAL_BACKUP_INDEX_PROPERTY);
+    let indexText;
     let included = 0;
     let skipped = 0;
     const playerIds = [];
@@ -473,15 +475,26 @@ function createManualBackup(admin) {
 
         const index = [...getManualBackupIndex(),metadata];
         const retained = index.slice(-MAX_MANUAL_BACKUPS);
-        const indexText = JSON.stringify(retained);
+        indexText = JSON.stringify(retained);
         world.setDynamicProperty(MANUAL_BACKUP_INDEX_PROPERTY,indexText);
         if (world.getDynamicProperty(MANUAL_BACKUP_INDEX_PROPERTY) !== indexText) throw new Error("バックアップ一覧の保存検証に失敗しました。");
 
         for (const old of index.slice(0,Math.max(0,index.length - MAX_MANUAL_BACKUPS))) {
-            if (old.id !== backupId) deleteManualBackup(old.id);
+            if (old.id !== backupId) {
+                try {
+                    deleteManualBackup(old.id);
+                } catch (cleanupError) {
+                    console.warn(`[Badge] old backup cleanup failed: ${cleanupError}`);
+                }
+            }
         }
         return {success:true,backupId,playerCount:included,skippedCount:skipped};
     } catch (error) {
+        try {
+            if (typeof indexText === "string" && world.getDynamicProperty(MANUAL_BACKUP_INDEX_PROPERTY) === indexText) {
+                world.setDynamicProperty(MANUAL_BACKUP_INDEX_PROPERTY,typeof previousIndexRaw === "string" ? previousIndexRaw : undefined);
+            }
+        } catch {}
         for (const id of writtenIds) {
             try {
                 world.setDynamicProperty(id,undefined);
