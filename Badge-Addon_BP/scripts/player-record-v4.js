@@ -117,6 +117,7 @@ function buildPlayerRecordV4(payload) {
         profile: {},
         integrations: {
             legacyTags: [...new Set(payload.integrationTags)],
+            discord: { linked: false,username: "" },
             luminote: {
                 musicOff: payload.integrationTags.includes("luminote_music_off"),
                 volume: (() => {
@@ -176,6 +177,14 @@ function buildPlayerRecordV4(payload) {
             records.legacy.unclassifiedProperties[id] = value;
         }
     }
+    const discordLinked = records.integrations["badge:discord_linked_v1"];
+    const discordUsername = records.integrations["badge:discord_username_v1"];
+    if (discordLinked !== undefined && typeof discordLinked !== "boolean") return { status: "error",reason: "invalid_legacy_discord_link_state" };
+    if (discordUsername !== undefined && typeof discordUsername !== "string") return { status: "error",reason: "invalid_legacy_discord_username" };
+    records.integrations.discord = {
+        linked: discordLinked === true,
+        username: discordUsername ?? ""
+    };
     return {
         status: "ok",
         format: "badge-v4-player-record-v1",
@@ -203,7 +212,9 @@ function validatePlayerRecordV4(record) {
     const integrationProperties = { ...integrations };
     delete integrationProperties.legacyTags;
     const luminote = integrationProperties.luminote;
+    const discord = integrationProperties.discord;
     delete integrationProperties.luminote;
+    delete integrationProperties.discord;
     if (!validateStoredPropertyMap(stats) || !validateStoredPropertyMap(progress) || !validateStoredPropertyMap(profile) || !validateStoredPropertyMap(integrationProperties)) return false;
     if (!validateStringArray(badges.ownedIds) || new Set(badges.ownedIds).size !== badges.ownedIds.length) return false;
     if (!validateStringArray(badges.rankTagsAtMigration) || new Set(badges.rankTagsAtMigration).size !== badges.rankTagsAtMigration.length) return false;
@@ -233,6 +244,7 @@ function validatePlayerRecordV4(record) {
     }
     if (!validateStringArray(integrations.legacyTags)) return false;
     if (luminote !== undefined && (!isObject(luminote) || typeof luminote.musicOff !== "boolean" || !Number.isInteger(luminote.volume) || luminote.volume < 0 || luminote.volume > 100 || luminote.volume % 10 !== 0)) return false;
+    if (discord !== undefined && (!isObject(discord) || typeof discord.linked !== "boolean" || typeof discord.username !== "string")) return false;
     const violationProperties = { ...violations };
     delete violationProperties.records;
     delete violationProperties.recordCountLegacy;
