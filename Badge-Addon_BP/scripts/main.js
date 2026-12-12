@@ -32,6 +32,7 @@ import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfil
 import { DEFAULT_LUMINOTE_VOLUME,getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
 import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "./progress-state-v4.js";
 import { writeTransaction } from "./storage-v4.js";
+import { calculateLoginDayUpdate } from "./login-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
@@ -607,17 +608,22 @@ function updatePlaytime(player) {
 async function updateLoginStreak(player) {
     const today = getJSTDate();
     const lastDate = player.getDynamicProperty(LAST_LOGIN_PROPERTY);
-    let streak = getNumberProperty(player,LOGIN_STREAK_PROPERTY);
-    if (lastDate === today) {
+    const update = calculateLoginDayUpdate(
+        today,
+        lastDate,
+        getNumberProperty(player,LOGIN_STREAK_PROPERTY),
+        getNumberProperty(player,LOGIN_DAYS_PROPERTY),
+        getPreviousDate(today)
+    );
+    if (update.status !== "ok") return update;
+    if (!update.changed) {
         pendingLoginDayPlayers.delete(player.id);
-        return { status: "ok",changed: false };
+        return update;
     }
-    const totalDays = getNumberProperty(player,LOGIN_DAYS_PROPERTY) + 1;
-    streak = lastDate === getPreviousDate(today) ? streak + 1 : 1;
     const saved = await writeTransaction(player,[
-        { id: LOGIN_DAYS_PROPERTY,value: totalDays,validator: value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 },
-        { id: LOGIN_STREAK_PROPERTY,value: streak,validator: value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 },
-        { id: LAST_LOGIN_PROPERTY,value: today,validator: value => typeof value === "string" && value === today }
+        { id: LOGIN_DAYS_PROPERTY,value: update.totalDays,validator: value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 },
+        { id: LOGIN_STREAK_PROPERTY,value: update.streak,validator: value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 },
+        { id: LAST_LOGIN_PROPERTY,value: update.lastDate,validator: value => typeof value === "string" && value === today }
     ]);
     if (saved.status !== "ok") {
         pendingLoginDayPlayers.set(player.id,player);
@@ -625,13 +631,13 @@ async function updateLoginStreak(player) {
         return saved;
     }
     pendingLoginDayPlayers.delete(player.id);
-    if (streak >= 3) await awardBadge(player,"days-1");
-    if (streak >= 5) await awardBadge(player,"days-2");
-    if (streak >= 7) await awardBadge(player,"days-3");
-    if (streak >= 10) await awardBadge(player,"days-4");
-    if (streak >= 30) await awardBadge(player,"days-5");
-    if (streak >= 60) await awardBadge(player,"days-6");
-    return { status: "ok",changed: true,streak,totalDays };
+    if (update.streak >= 3) await awardBadge(player,"days-1");
+    if (update.streak >= 5) await awardBadge(player,"days-2");
+    if (update.streak >= 7) await awardBadge(player,"days-3");
+    if (update.streak >= 10) await awardBadge(player,"days-4");
+    if (update.streak >= 30) await awardBadge(player,"days-5");
+    if (update.streak >= 60) await awardBadge(player,"days-6");
+    return { status: "ok",changed: true,streak: update.streak,totalDays: update.totalDays };
 }
 
 const pendingLoginDayPlayers = new Map();
