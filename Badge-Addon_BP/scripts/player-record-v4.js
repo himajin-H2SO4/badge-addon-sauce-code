@@ -232,7 +232,7 @@ function validatePlayerRecordV4(record) {
         if (JSON.stringify(parsed) !== JSON.stringify(badges.displayOrderLegacy)) return false;
     }
     if (!validateStringArray(integrations.legacyTags)) return false;
-    if (!isObject(luminote) || typeof luminote.musicOff !== "boolean" || !Number.isInteger(luminote.volume) || luminote.volume < 0 || luminote.volume > 100 || luminote.volume % 10 !== 0) return false;
+    if (luminote !== undefined && (!isObject(luminote) || typeof luminote.musicOff !== "boolean" || !Number.isInteger(luminote.volume) || luminote.volume < 0 || luminote.volume > 100 || luminote.volume % 10 !== 0)) return false;
     const violationProperties = { ...violations };
     delete violationProperties.records;
     delete violationProperties.recordCountLegacy;
