@@ -342,7 +342,7 @@ async function unlinkDiscord(player,{ notifyPlayer = true } = {}) {
     }
 
     const currentOrder = getDisplayOrder(player).filter(id => id !== "discord");
-    saveDisplayOrder(player, currentOrder);
+    await saveDisplayOrder(player,currentOrder);
     refreshNameTag(player);
 
     if (notifyPlayer) {
@@ -1124,25 +1124,8 @@ async function initializePlayer(player,isJoining = false) {
         checkChristmasLogin(player);
         player.sendMessage("§d[バッジ] §fコンパスをシフトしながら使用すると、バッジメニューを開けます。");
     }
-    const rawDisplayOrder = player.getDynamicProperty(DISPLAY_PROPERTY);
-    if (rawDisplayOrder === undefined) {
-        const defaults = getDisplayableBadges(player)
-            .map(b => b.id)
-            .slice(0,MAX_DISPLAY_BADGES);
-        await saveDisplayOrder(player,defaults);
-    } else if (typeof rawDisplayOrder === "string") {
-        try {
-            const current = JSON.parse(rawDisplayOrder);
-            if (Array.isArray(current) && current.every(id => typeof id === "string")) {
-                await saveDisplayOrder(player,current);
-            } else {
-                console.warn(`[Badge] invalid display order preserved for ${player.name}`);
-            }
-        } catch {
-            console.warn(`[Badge] malformed display order preserved for ${player.name}`);
-        }
-    } else {
-        console.warn(`[Badge] display order type mismatch preserved for ${player.name}`);
+    if (!(await saveDisplayOrder(player,getDisplayOrder(player)))) {
+        console.warn(`[Badge] display order initialization failed for ${player.name}`);
     }
     refreshNameTag(player);
     checkAllBadgeConditions(player);
@@ -2031,7 +2014,7 @@ async function showReorderMenu(player) {
         const next = [...order];
         [next[index], next[target]] = [next[target], next[index]];
 
-        if (!saveDisplayOrder(player,next,true)) {
+        if (!(await saveDisplayOrder(player,next,true))) {
             return showBadgeDisplaySettings(player,"保存に失敗しました。表示順は変更されていません。");
         }
         refreshNameTag(player);
