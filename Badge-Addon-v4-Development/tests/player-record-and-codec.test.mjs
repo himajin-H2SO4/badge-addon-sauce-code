@@ -381,6 +381,10 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.doesNotMatch(main,/バッジを手動付与/);
     assert.doesNotMatch(main,/target\.removeTag\(tag\)/);
     assert.doesNotMatch(main,/setDynamicProperty\("badge:rank_display"/);
+    assert.match(main,/badge\.permanent !== false/);
+    assert.match(main,/readNonnegativeNumberProperty/);
+    assert.doesNotMatch(main,/条件を満たさなくなったため/);
+    assert.match(main,/awardBadge\(player,tier\.id,true\)/);
 });
 
 test("migration queue serializes players and yields between migrations",async() => {
