@@ -447,7 +447,7 @@ test("playtime state keeps pending time during a delayed retry",() => {
     assert.equal(isPlaytimeFlushReady(state,14999),false);
     assert.equal(isPlaytimeFlushReady(state,15000),true);
     assert.equal(state.pendingSeconds,60);
-    assert.equal(commitPlaytimeState(state,159),{ status: "error",reason: "playtime_commit_mismatch" });
+    assert.deepEqual(commitPlaytimeState(state,159),{ status: "error",reason: "playtime_commit_mismatch" });
     assert.equal(state.savedSeconds,100);
     assert.equal(state.pendingSeconds,60);
 });
