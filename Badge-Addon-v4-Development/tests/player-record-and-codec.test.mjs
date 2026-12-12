@@ -389,6 +389,7 @@ import { readFileSync } from "node:fs";
 import { BADGES } from "../../Badge-Addon_BP/scripts/badges.js";
 import { getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "../../Badge-Addon_BP/scripts/rank-state-v4.js";
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "../../Badge-Addon_BP/scripts/profile-state-v4.js";
+import { getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "../../Badge-Addon_BP/scripts/integration-state-v4.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
@@ -410,6 +411,11 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/loadProfileState\(player\)/);
     assert.match(main,/setProfileVisibility\(player,selected\.key,nextValue\)/);
     assert.doesNotMatch(main,/function getProfileVisibility\(player,key\)/);
+    assert.match(main,/loadIntegrationState\(player\)/);
+    assert.match(main,/setLuminoteMusicOff\(player,!disabled\)/);
+    assert.match(main,/setLuminoteVolume\(player,res\.formValues/);
+    assert.doesNotMatch(main,/LUMINOTE_DISABLED_TAG/);
+    assert.doesNotMatch(main,/LUMINOTE_VOLUME_TAG_PREFIX/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
@@ -558,4 +564,48 @@ test("profile state rejects malformed visibility data and does not initialize ov
     assert.equal(loaded.status,"error");
     assert.equal(getProfileVisibility(player,"profile"),false);
     assert.equal(readPlayerRecord(player,"profile").value["badge:public_profile"],"false");
+});
+
+test("migration converts legacy Luminote tags into a validated integration setting record",() => {
+    const payload = makePayload();
+    payload.integrationTags = ["luminote_installed","luminote_music_off","luminote_volume_70"];
+    const record = buildPlayerRecordV4(payload);
+    assert.equal(validatePlayerRecordV4(record),true);
+    assert.deepEqual(record.records.integrations.luminote,{ musicOff: true,volume: 70 });
+    assert.deepEqual(record.records.integrations.legacyTags,payload.integrationTags);
+});
+
+test("Luminote integration state persists settings and retains cache after write failure",async() => {
+    const player = new MockPlayer();
+    await writePlayerRecord(player,"integrations",{
+        legacyTags: ["luminote_installed","luminote_music_off","luminote_volume_40"],
+        luminote: { musicOff: true,volume: 40 }
+    });
+    assert.equal((await loadIntegrationState(player)).status,"ok");
+    assert.equal(getLuminoteMusicOff(player),true);
+    assert.equal(getLuminoteVolume(player),40);
+    const music = await setLuminoteMusicOff(player,false);
+    assert.equal(music.status,"ok");
+    assert.equal(getLuminoteMusicOff(player),false);
+    const volume = await setLuminoteVolume(player,76);
+    assert.equal(volume.status,"ok");
+    assert.equal(volume.value,80);
+    assert.equal(getLuminoteVolume(player),80);
+    player.failKey = "badge:v4:rec:integrations:slot:1:chunk:0";
+    const failed = await setLuminoteVolume(player,90);
+    assert.equal(failed.status,"error");
+    assert.equal(getLuminoteVolume(player),80);
+    assert.equal(readPlayerRecord(player,"integrations").value.luminote.volume,80);
+    await unloadIntegrationState(player.id);
+});
+
+test("Luminote integration state rejects malformed legacy setting records",async() => {
+    const player = new MockPlayer();
+    await writePlayerRecord(player,"integrations",{
+        legacyTags: ["luminote_volume_55"],
+        luminote: { musicOff: false,volume: 55 }
+    });
+    const loaded = await loadIntegrationState(player);
+    assert.equal(loaded.status,"error");
+    assert.equal(getLuminoteVolume(player),50);
 });
