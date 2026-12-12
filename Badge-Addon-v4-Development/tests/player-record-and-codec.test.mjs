@@ -495,3 +495,20 @@ test("rank tag read errors preserve existing rank state and display",async() => 
     assert.equal(getRankState(player).selectedNormal,"rank_member");
     assert.equal(getDisplayedRank(player),"rank_member");
 });
+
+test("player record validator rejects invalid migrated domain values",() => {
+    const record = buildPlayerRecordV4(makePayload());
+    const negativeStats = structuredClone(record);
+    negativeStats.records.stats["badge:playtime_seconds"] = -1;
+    assert.equal(validatePlayerRecordV4(negativeStats),false);
+    const invalidPrivacy = structuredClone(record);
+    invalidPrivacy.records.profile["badge:public_profile"] = "false";
+    assert.equal(validatePlayerRecordV4(invalidPrivacy),false);
+    const mismatchedDisplayOrder = structuredClone(record);
+    mismatchedDisplayOrder.records.badges.displayOrderLegacyRaw = "[\"different\"]";
+    assert.equal(validatePlayerRecordV4(mismatchedDisplayOrder),false);
+    const gap = structuredClone(record);
+    gap.records.violations.recordCountLegacy = 2;
+    gap.records.violations.records["2"] = "{\"id\":2,\"timestamp\":2,\"action\":\"test\",\"delta\":1,\"description\":\"fixture\",\"admin\":\"tester\",\"relatedId\":0}";
+    assert.equal(validatePlayerRecordV4(gap),false);
+});
