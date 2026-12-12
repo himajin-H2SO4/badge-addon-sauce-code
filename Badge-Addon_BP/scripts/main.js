@@ -31,7 +31,7 @@ import { formatRankTag,getDisplayedRank,getRankState,getSelectedRank,selectRank,
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "./profile-state-v4.js";
 import { DEFAULT_LUMINOTE_VOLUME,getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
 import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "./progress-state-v4.js";
-import { writeTransaction } from "./storage-v4.js";
+import { getLastLoginDate,getLoginStreak,getTotalLoginDays,loadStatsState,setLoginDayState,unloadStatsState } from "./stats-state-v4.js";
 import { calculateLoginDayUpdate } from "./login-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
@@ -40,13 +40,10 @@ const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
 
 
 const PLAYTIME_PROPERTY = "badge:playtime_seconds";
-const LOGIN_STREAK_PROPERTY = "badge:login_streak";
-const LAST_LOGIN_PROPERTY = "badge:last_login_date";
 const DISTANCE_PROPERTY = "badge:move_distance";
 const PLACE_PROPERTY = "badge:placed_blocks";
 const BREAD_PROPERTY = "badge:bread_collection";
 const BUG_REPORT_PROPERTY = "badge:approved_bug_reports";
-const LOGIN_DAYS_PROPERTY = "badge:total_login_days";
 const BROKEN_PROPERTY = "badge:broken_blocks";
 const BLOCK_CATEGORY_PROPERTY = "badge:block_category_counts";
 const IDEA_ADOPTION_PROPERTY = "badge:idea_adoptions";
@@ -607,12 +604,12 @@ function updatePlaytime(player) {
 
 async function updateLoginStreak(player) {
     const today = getJSTDate();
-    const lastDate = player.getDynamicProperty(LAST_LOGIN_PROPERTY);
+    const lastDate = getLastLoginDate(player);
     const update = calculateLoginDayUpdate(
         today,
         lastDate,
-        getNumberProperty(player,LOGIN_STREAK_PROPERTY),
-        getNumberProperty(player,LOGIN_DAYS_PROPERTY),
+        getLoginStreak(player),
+        getTotalLoginDays(player),
         getPreviousDate(today)
     );
     if (update.status !== "ok") {
@@ -627,11 +624,7 @@ async function updateLoginStreak(player) {
         loginDayWarnings.delete(player.id);
         return update;
     }
-    const saved = await writeTransaction(player,[
-        { id: LOGIN_DAYS_PROPERTY,value: update.totalDays,validator: value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 },
-        { id: LOGIN_STREAK_PROPERTY,value: update.streak,validator: value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 },
-        { id: LAST_LOGIN_PROPERTY,value: update.lastDate,validator: value => typeof value === "string" && value === today }
-    ]);
+    const saved = await setLoginDayState(player,update);
     if (saved.status !== "ok") {
         pendingLoginDayPlayers.set(player.id,player);
         if (!loginDayWarnings.has(player.id)) {
@@ -1118,6 +1111,15 @@ async function initializePlayer(player,isJoining = false) {
         }
         return false;
     }
+    const statsLoaded = await loadStatsState(player);
+    if (statsLoaded.status !== "ok") {
+        console.warn(`[Badge] stats state load failed for ${player.name}: ${statsLoaded.reason}`);
+        try {
+            player.sendMessage("§cログイン統計を読み込めませんでした。管理者に連絡してください。");
+        } catch {
+        }
+        return false;
+    }
     const loaded = await loadBadgeState(player);
     if (loaded.status !== "ok") {
         console.warn(`[Badge] badge state load failed for ${player.name}: ${loaded.reason}`);
@@ -1588,7 +1590,7 @@ async function showRanking(player) {
     const online = world.getAllPlayers().filter(target=>isBadgeStateLoaded(target) && getProfileVisibility(target,"ranking"));
     const categories = [
         {label:"プレイ時間",property:PLAYTIME_PROPERTY,unit:"秒",format:value=>Math.floor(value / 3600) + "時間"},
-        {label:"累計ログイン日数",property:LOGIN_DAYS_PROPERTY,unit:"日",format:value=>value + "日"},
+        {label:"累計ログイン日数",property:null,unit:"日",format:value=>value + "日",get:target=>getTotalLoginDays(target)},
         {label:"ブロック設置数",property:PLACE_PROPERTY,unit:"個",format:value=>value.toLocaleString("ja-JP") + "個"},
         {label:"ブロック破壊数",property:BROKEN_PROPERTY,unit:"個",format:value=>value.toLocaleString("ja-JP") + "個"},
         {label:"移動距離",property:DISTANCE_PROPERTY,unit:"m",format:value=>Math.floor(value).toLocaleString("ja-JP") + "m"},
@@ -1648,11 +1650,11 @@ async function showAdminPlayerInfo(admin) {
     const badges = getOwnedBadges(target).length;
     const rank = getRankText(target).trim() || "なし";
     const playtime = getNumberProperty(target,PLAYTIME_PROPERTY);
-    const loginDays = getNumberProperty(target,LOGIN_DAYS_PROPERTY);
+    const loginDays = getTotalLoginDays(target);
     const placed = getNumberProperty(target,PLACE_PROPERTY);
     const broken = getNumberProperty(target,BROKEN_PROPERTY);
     const distance = getNumberProperty(target,DISTANCE_PROPERTY);
-    const lastLogin = target.getDynamicProperty(LAST_LOGIN_PROPERTY) || "未記録";
+    const lastLogin = getLastLoginDate(target) || "未記録";
     const body = ["プレイヤー名: " + target.name,"プレイヤーID: " + target.id,"状態: オンライン","最終ログイン日: " + lastLogin,"ランク: " + rank,"プレイ時間: " + Math.floor(playtime/3600) + "時間","累計ログイン日数: " + loginDays + "日","設置数: " + placed.toLocaleString("ja-JP") + "個","破壊数: " + broken.toLocaleString("ja-JP") + "個","移動距離: " + Math.floor(distance).toLocaleString("ja-JP") + "m","獲得バッジ数: " + badges + "個"].join("\n");
     const detail = new ActionFormData().title("プレイヤー情報").body(body).button("§0ランク情報").button("§0違反点数管理").button("§0戻る");
     const selected = await detail.show(admin);
@@ -1835,7 +1837,7 @@ async function showPlayerProfile(viewer,target) {
     }
     const lines = ["プレイヤー名: " + target.name,"状態: オンライン"];
     if (administrator || getProfileVisibility(target,"stats")) {
-        lines.push("", "統計情報", "ランク: " + (getRankText(target).trim() || "なし"), "プレイ時間: " + Math.floor(getNumberProperty(target,PLAYTIME_PROPERTY)/3600) + "時間", "累計ログイン日数: " + getNumberProperty(target,LOGIN_DAYS_PROPERTY) + "日", "連続ログイン: " + getNumberProperty(target,LOGIN_STREAK_PROPERTY) + "日", "移動距離: " + Math.floor(getNumberProperty(target,DISTANCE_PROPERTY)) + "m", "ブロック設置数: " + getNumberProperty(target,PLACE_PROPERTY) + "個", "ブロック破壊数: " + getNumberProperty(target,BROKEN_PROPERTY) + "個");
+        lines.push("", "統計情報", "ランク: " + (getRankText(target).trim() || "なし"), "プレイ時間: " + Math.floor(getNumberProperty(target,PLAYTIME_PROPERTY)/3600) + "時間", "累計ログイン日数: " + getTotalLoginDays(target) + "日", "連続ログイン: " + getLoginStreak(target) + "日", "移動距離: " + Math.floor(getNumberProperty(target,DISTANCE_PROPERTY)) + "m", "ブロック設置数: " + getNumberProperty(target,PLACE_PROPERTY) + "個", "ブロック破壊数: " + getNumberProperty(target,BROKEN_PROPERTY) + "個");
     } else lines.push("", "統計情報: 非公開");
     if (administrator || getProfileVisibility(target,"ranking")) lines.push("ランキング: 掲載対象");
     else lines.push("ランキング: 非公開");
@@ -1853,8 +1855,8 @@ async function showPlayerProfile(viewer,target) {
 async function showStatistics(player) {
     const rank = getRankText(player).trim() || "なし";
     const playHours = Math.floor(getNumberProperty(player,PLAYTIME_PROPERTY)/3600);
-    const loginDays = getNumberProperty(player,LOGIN_DAYS_PROPERTY);
-    const streak = getNumberProperty(player,LOGIN_STREAK_PROPERTY);
+    const loginDays = getTotalLoginDays(player);
+    const streak = getLoginStreak(player);
     const distance = Math.floor(getNumberProperty(player,DISTANCE_PROPERTY));
     const placed = getNumberProperty(player,PLACE_PROPERTY);
     const badges = getOwnedBadges(player).length;
@@ -2268,6 +2270,7 @@ world.afterEvents.playerLeave.subscribe(event => {
     unloadProfileState(event.playerId);
     unloadIntegrationState(event.playerId);
     unloadProgressState(event.playerId);
+    unloadStatsState(event.playerId);
     pendingLoginDayPlayers.delete(event.playerId);
     loginDayWarnings.delete(event.playerId);
 });
