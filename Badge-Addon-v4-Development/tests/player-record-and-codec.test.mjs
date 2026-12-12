@@ -1107,3 +1107,30 @@ test("violation page and summary validators enforce page shape and count consist
     assert.equal(validateViolationSummary({ recordCountLegacy: 1,recordPageCount: 1,records: {} }),true);
     assert.equal(validateViolationSummary({ recordCountLegacy: 65,recordPageCount: 1,records: {} }),false);
 });
+
+test("violation decay computes against the latest serialized last-add timestamp",async() => {
+    const player = new MockPlayer();
+    player.id = "violation-decay-race-player";
+    await writePlayerRecord(player,"violations",{
+        "server:violation_points": 5,
+        "server:violation_last_add": 1000,
+        "server:violation_decay_periods": 0,
+        recordCountLegacy: 0,
+        recordPageCount: 0,
+        records: {}
+    });
+    assert.equal((await loadViolationState(player)).status,"ok");
+    const added = applyViolationAdjustment(player,1,{
+        action: "addition",
+        description: "new activity",
+        admin: "admin"
+    },{ lastAdd: 2000,resetDecay: true });
+    const decay = updateViolationDecay(player,"2026-12-12",2100,100);
+    const [addResult,decayResult] = await Promise.all([added,decay]);
+    assert.equal(addResult.status,"ok");
+    assert.equal(decayResult.status,"ok");
+    assert.equal(getViolationPoints(player),5);
+    assert.equal(getViolationRecordCount(player),2);
+    assert.equal((await getViolationRecord(player,2)).record.delta,-1);
+    await unloadViolationState(player.id);
+});
