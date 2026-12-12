@@ -20,7 +20,7 @@ function makePayload() {
             "badge:discord_username_v1": "example_user",
             "server:violation_points": 4,
             "server:violation_record_count": 1,
-            "server:violation_record_1": "{\"id\":1}",
+            "server:violation_record_1": "{\"id\":1,\"timestamp\":1,\"action\":\"test\",\"delta\":1,\"description\":\"fixture\",\"admin\":\"tester\",\"relatedId\":0}",
             "custom:future_property": { x: 1,y: 2,z: 3 }
         },
         legacyTags: ["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","future_tag"],
@@ -50,7 +50,7 @@ test("player record groups known legacy values and retains unknown values",() =>
     assert.deepEqual(record.records.integrations.legacyTags,["luminote_installed"]);
     assert.deepEqual(record.records.legacy.rawTags,["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","future_tag"]);
     assert.deepEqual(record.records.legacy.progressTags,["stamp_1"]);
-    assert.equal(record.records.violations.records["1"],"{\"id\":1}");
+    assert.equal(record.records.violations.records["1"],"{\"id\":1,\"timestamp\":1,\"action\":\"test\",\"delta\":1,\"description\":\"fixture\",\"admin\":\"tester\",\"relatedId\":0}");
     assert.equal(record.records.violations.recordCountLegacy,1);
     assert.deepEqual(record.records.legacy.unclassifiedProperties["custom:future_property"],{x:1,y:2,z:3});
     assert.deepEqual(record.records.legacy.unclassifiedTags,["future_tag"]);
