@@ -338,6 +338,253 @@ function getPlayerSnapshotMetadata() {
     return results;
 }
 
+function getManualBackupIndex() {
+    const raw = world.getDynamicProperty(MANUAL_BACKUP_INDEX_PROPERTY);
+    if (typeof raw !== "string") return [];
+    try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter(entry => entry && typeof entry.id === "string" && typeof entry.createdAt === "number") : [];
+    } catch {
+        return [];
+    }
+}
+
+function deleteManualBackup(backupId) {
+    const prefix = `${MANUAL_BACKUP_PREFIX}${backupId}:`;
+    for (const id of world.getDynamicPropertyIds()) {
+        if (id.startsWith(prefix)) world.setDynamicProperty(id,undefined);
+    }
+}
+
+function saveManualBackupPlayer(backupId,snapshot,writtenIds) {
+    const serialized = JSON.stringify(snapshot);
+    const chunks = splitUtf8String(serialized,SNAPSHOT_CHUNK_BYTES);
+    if (chunks.length > 1000) return false;
+    const prefix = `${MANUAL_BACKUP_PREFIX}${backupId}:player:${snapshot.playerId}:`;
+    const checksum = bytesToHex(sha256Bytes(toUtf8Bytes(serialized)));
+    for (let index = 0; index < chunks.length; index++) {
+        const id = `${prefix}${index}`;
+        world.setDynamicProperty(id,chunks[index]);
+        if (world.getDynamicProperty(id) !== chunks[index]) return false;
+        writtenIds.push(id);
+    }
+    const metaId = `${prefix}meta`;
+    const metadata = JSON.stringify({version:1,playerId:snapshot.playerId,chunkCount:chunks.length,checksum});
+    world.setDynamicProperty(metaId,metadata);
+    if (world.getDynamicProperty(metaId) !== metadata) return false;
+    writtenIds.push(metaId);
+    return true;
+}
+
+function readManualBackupPlayer(backupId,playerId) {
+    const prefix = `${MANUAL_BACKUP_PREFIX}${backupId}:player:${playerId}:`;
+    const rawMeta = world.getDynamicProperty(`${prefix}meta`);
+    if (typeof rawMeta !== "string") return undefined;
+    let metadata;
+    try {
+        metadata = JSON.parse(rawMeta);
+    } catch {
+        return undefined;
+    }
+    if (metadata.version !== 1 || metadata.playerId !== playerId || typeof metadata.checksum !== "string" || !/^[0-9a-f]{64}$/.test(metadata.checksum) || !Number.isInteger(metadata.chunkCount) || metadata.chunkCount < 1 || metadata.chunkCount > 1000) return undefined;
+    let serialized = "";
+    for (let index = 0; index < metadata.chunkCount; index++) {
+        const chunk = world.getDynamicProperty(`${prefix}${index}`);
+        if (typeof chunk !== "string") return undefined;
+        serialized += chunk;
+    }
+    if (bytesToHex(sha256Bytes(toUtf8Bytes(serialized))) !== metadata.checksum) return undefined;
+    try {
+        const snapshot = JSON.parse(serialized);
+        if (snapshot.version !== 1 || snapshot.playerId !== playerId || !snapshot.properties || typeof snapshot.properties !== "object") return undefined;
+        return snapshot;
+    } catch {
+        return undefined;
+    }
+}
+
+function createManualBackup(admin) {
+    if (!admin.hasTag(ADMIN_TAG) && !isServerAdmin(admin)) return {success:false,reason:"permission"};
+    const backupId = `${Date.now().toString(36)}_${(++snapshotSequence).toString(36)}`;
+    const writtenIds = [];
+    const onlinePlayers = new Map(world.getAllPlayers().map(player => [player.id,player]));
+    const registry = getPlayerRegistry();
+    let included = 0;
+    let skipped = 0;
+    const playerIds = [];
+
+    try {
+        for (const record of registry) {
+            const onlinePlayer = onlinePlayers.get(record.playerId);
+            let snapshot;
+            if (onlinePlayer) {
+                snapshot = capturePlayerSnapshot(onlinePlayer);
+                if (!savePlayerSnapshot(snapshot)) {
+                    skipped++;
+                    continue;
+                }
+            } else {
+                snapshot = readPlayerSnapshot(record.playerId);
+            }
+            if (!snapshot || !saveManualBackupPlayer(backupId,snapshot,writtenIds)) {
+                skipped++;
+                continue;
+            }
+            included++;
+            playerIds.push(record.playerId);
+        }
+
+        const playersText = JSON.stringify(playerIds);
+        if (toUtf8Bytes(playersText).length > SNAPSHOT_CHUNK_BYTES) throw new Error("バックアップ対象一覧が上限を超えました。");
+        const playersId = `${MANUAL_BACKUP_PREFIX}${backupId}:players`;
+        world.setDynamicProperty(playersId,playersText);
+        if (world.getDynamicProperty(playersId) !== playersText) throw new Error("対象プレイヤー一覧の保存検証に失敗しました。");
+        writtenIds.push(playersId);
+
+        const metadata = {
+            version:1,
+            id:backupId,
+            createdAt:Date.now(),
+            createdBy:admin.name,
+            playerCount:included,
+            skippedCount:skipped
+        };
+        const metaId = `${MANUAL_BACKUP_PREFIX}${backupId}:meta`;
+        const metadataText = JSON.stringify(metadata);
+        world.setDynamicProperty(metaId,metadataText);
+        if (world.getDynamicProperty(metaId) !== metadataText) throw new Error("バックアップ管理情報の保存検証に失敗しました。");
+        writtenIds.push(metaId);
+
+        const index = [...getManualBackupIndex(),metadata];
+        const retained = index.slice(-MAX_MANUAL_BACKUPS);
+        const indexText = JSON.stringify(retained);
+        world.setDynamicProperty(MANUAL_BACKUP_INDEX_PROPERTY,indexText);
+        if (world.getDynamicProperty(MANUAL_BACKUP_INDEX_PROPERTY) !== indexText) throw new Error("バックアップ一覧の保存検証に失敗しました。");
+
+        for (const old of index.slice(0,Math.max(0,index.length - MAX_MANUAL_BACKUPS))) {
+            if (old.id !== backupId) deleteManualBackup(old.id);
+        }
+        return {success:true,backupId,playerCount:included,skippedCount:skipped};
+    } catch (error) {
+        for (const id of writtenIds) {
+            try {
+                world.setDynamicProperty(id,undefined);
+            } catch {}
+        }
+        console.warn(`[Badge] manual backup failed: ${error}`);
+        return {success:false,reason:String(error)};
+    }
+}
+
+function applyPlayerSnapshotData(player,snapshot) {
+    const properties = snapshot.properties ?? {};
+    for (const id of player.getDynamicPropertyIds()) {
+        if (!Object.prototype.hasOwnProperty.call(properties,id)) player.setDynamicProperty(id,undefined);
+    }
+    for (const [id,value] of Object.entries(properties)) {
+        player.setDynamicProperty(id,value);
+    }
+
+    const desiredTags = new Set(Array.isArray(snapshot.managedTags) ? snapshot.managedTags.filter(isManagedPlayerTag) : []);
+    for (const tag of player.getTags()) {
+        if (isManagedPlayerTag(tag) && !desiredTags.has(tag)) player.removeTag(tag);
+    }
+    for (const tag of desiredTags) {
+        if (!player.hasTag(tag)) player.addTag(tag);
+    }
+
+    for (const [id,value] of Object.entries(properties)) {
+        if (JSON.stringify(player.getDynamicProperty(id)) !== JSON.stringify(value)) return false;
+    }
+    for (const id of player.getDynamicPropertyIds()) {
+        if (!Object.prototype.hasOwnProperty.call(properties,id)) return false;
+    }
+    const currentTags = player.getTags().filter(isManagedPlayerTag).sort();
+    const expectedTags = [...desiredTags].sort();
+    return JSON.stringify(currentTags) === JSON.stringify(expectedTags);
+}
+
+function restorePlayerSnapshot(player,snapshot) {
+    const rollback = capturePlayerSnapshot(player);
+    if (!savePlayerSnapshot(rollback)) return false;
+    try {
+        if (!applyPlayerSnapshotData(player,snapshot)) throw new Error("復元後の検証に失敗しました。");
+        ownedBadgeCache.delete(player.id);
+        syncRankTags(player);
+        refreshNameTag(player);
+        if (!savePlayerSnapshot(capturePlayerSnapshot(player))) throw new Error("復元後スナップショットの保存に失敗しました。");
+        return true;
+    } catch (error) {
+        try {
+            if (!applyPlayerSnapshotData(player,rollback)) throw new Error("ロールバック検証に失敗しました。");
+            ownedBadgeCache.delete(player.id);
+            syncRankTags(player);
+            refreshNameTag(player);
+            savePlayerSnapshot(rollback);
+        } catch (rollbackError) {
+            console.warn(`[Badge] restore rollback failed for ${player.name}: ${rollbackError}`);
+        }
+        console.warn(`[Badge] player restore failed for ${player.name}: ${error}`);
+        return false;
+    }
+}
+
+function restoreManualBackup(admin,backupId) {
+    if (!admin.hasTag(ADMIN_TAG)) return {success:false,reason:"permission"};
+    const rawPlayers = world.getDynamicProperty(`${MANUAL_BACKUP_PREFIX}${backupId}:players`);
+    if (typeof rawPlayers !== "string") return {success:false,reason:"missing"};
+    let playerIds;
+    try {
+        playerIds = JSON.parse(rawPlayers);
+    } catch {
+        return {success:false,reason:"invalid"};
+    }
+    if (!Array.isArray(playerIds) || playerIds.some(id => typeof id !== "string")) return {success:false,reason:"invalid"};
+    const onlinePlayers = new Map(world.getAllPlayers().map(player => [player.id,player]));
+    let restored = 0;
+    let queued = 0;
+    let failed = 0;
+    for (const playerId of playerIds) {
+        const snapshot = readManualBackupPlayer(backupId,playerId);
+        if (!snapshot) {
+            failed++;
+            continue;
+        }
+        const player = onlinePlayers.get(playerId);
+        if (player) {
+            if (restorePlayerSnapshot(player,snapshot)) restored++;
+            else failed++;
+        } else {
+            try {
+                world.setDynamicProperty(`${PENDING_RESTORE_PREFIX}${playerId}`,backupId);
+                if (world.getDynamicProperty(`${PENDING_RESTORE_PREFIX}${playerId}`) !== backupId) throw new Error("復元予約の検証に失敗しました。");
+                queued++;
+            } catch {
+                failed++;
+            }
+        }
+    }
+    return {success:failed === 0,restored,queued,failed};
+}
+
+function applyPendingRestore(player) {
+    const key = `${PENDING_RESTORE_PREFIX}${player.id}`;
+    const backupId = world.getDynamicProperty(key);
+    if (typeof backupId !== "string") return false;
+    const snapshot = readManualBackupPlayer(backupId,player.id);
+    if (!snapshot) {
+        player.sendMessage("§c予約されたデータ復元を読み取れませんでした。管理者に連絡してください。");
+        return false;
+    }
+    if (!restorePlayerSnapshot(player,snapshot)) {
+        player.sendMessage("§cデータ復元に失敗しました。元データへの復旧を試みました。");
+        return false;
+    }
+    world.setDynamicProperty(key,undefined);
+    player.sendMessage("§a管理者によるデータ復元が完了しました。");
+    return true;
+}
+
 function sha256Bytes(asciiOrUtf8Bytes) {
     const K = new Uint32Array([
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
