@@ -41,8 +41,95 @@ function validateBadgeRecord(record) {
         && (record.rankState.selectedLocked === null || record.rankState.lockedOrder.includes(record.rankState.selectedLocked))
         && typeof record.rankState.displayEnabled === "boolean"
         && isObject(record.legacyMetadata)
+        && (record.legacyMetadata["badge:earned_at_v1"] === undefined || (() => { try { return isValidEarnedAt(JSON.parse(record.legacyMetadata["badge:earned_at_v1"])); } catch { return false; } })())
+        && (record.legacyMetadata["badge:management_history_v1"] === undefined || (() => { try { return isValidManagementHistory(JSON.parse(record.legacyMetadata["badge:management_history_v1"])); } catch { return false; } })())
         && (record.displayOrderLegacy === null || (Array.isArray(record.displayOrderLegacy) && record.displayOrderLegacy.every(id => typeof id === "string" && id.length > 0)))
         && validateDisplayOrderFields(record);
+}
+
+function parseLegacyMetadataJson(record,key,validator,fallback) {
+    const raw = record?.legacyMetadata?.[key];
+    if (raw === undefined) return fallback;
+    if (typeof raw !== "string") return fallback;
+    try {
+        const value = JSON.parse(raw);
+        return validator(value) ? value : fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+function isValidEarnedAt(value) {
+    return isObject(value) && Object.values(value).every(item => typeof item === "number" && Number.isFinite(item) && item >= 0);
+}
+
+function isValidManagementHistory(value) {
+    if (!Array.isArray(value) || value.length > 100) return false;
+    return value.every(item => {
+        if (!isObject(item) || typeof item.type !== "string" || typeof item.admin !== "string" || typeof item.reason !== "string" || typeof item.at !== "number" || !Number.isFinite(item.at) || item.at < 0) return false;
+        if (item.type === "count_adjustment") {
+            return (item.kind === "idea" || item.kind === "report") && Number.isSafeInteger(item.before) && Number.isSafeInteger(item.delta) && Number.isSafeInteger(item.after) && item.delta !== 0 && item.before >= 0 && item.after >= 0 && item.before + item.delta === item.after;
+        }
+        if (item.type === "badge_revoked") return typeof item.badgeId === "string" && item.badgeId.length > 0;
+        return false;
+    });
+}
+
+function getBadgeEarnedAt(player,badgeId) {
+    const state = getBadgeRecord(player);
+    if (!state || typeof badgeId !== "string") return undefined;
+    const values = parseLegacyMetadataJson(state,"badge:earned_at_v1",isValidEarnedAt,{});
+    return values[badgeId];
+}
+
+function getBadgeManagementHistory(player) {
+    const state = getBadgeRecord(player);
+    if (!state) return [];
+    return parseLegacyMetadataJson(state,"badge:management_history_v1",isValidManagementHistory,[]);
+}
+
+function setBadgeEarnedAt(player,badgeId,timestamp) {
+    if (typeof badgeId !== "string" || badgeId.length === 0 || typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp < 0) {
+        return Promise.resolve({ status: "error",reason: "invalid_earned_at_input" });
+    }
+    return updateBadgeRecord(player,record => {
+        const raw = record.legacyMetadata["badge:earned_at_v1"];
+        let values = {};
+        if (raw !== undefined) {
+            if (typeof raw !== "string") return { status: "error",reason: "earned_at_record_invalid" };
+            try {
+                values = JSON.parse(raw);
+            } catch {
+                return { status: "error",reason: "earned_at_record_invalid" };
+            }
+            if (!isValidEarnedAt(values)) return { status: "error",reason: "earned_at_record_invalid" };
+        }
+        if (values[badgeId] === timestamp) return false;
+        values[badgeId] = timestamp;
+        record.legacyMetadata["badge:earned_at_v1"] = JSON.stringify(values);
+        return true;
+    });
+}
+
+function appendBadgeManagementHistory(player,entry) {
+    if (!isValidManagementHistory([entry])) return Promise.resolve({ status: "error",reason: "invalid_management_history_entry" });
+    return updateBadgeRecord(player,record => {
+        const raw = record.legacyMetadata["badge:management_history_v1"];
+        let history = [];
+        if (raw !== undefined) {
+            if (typeof raw !== "string") return { status: "error",reason: "management_history_record_invalid" };
+            try {
+                history = JSON.parse(raw);
+            } catch {
+                return { status: "error",reason: "management_history_record_invalid" };
+            }
+            if (!isValidManagementHistory(history)) return { status: "error",reason: "management_history_record_invalid" };
+        }
+        history.push(entry);
+        if (history.length > 100) history.splice(0,history.length - 100);
+        record.legacyMetadata["badge:management_history_v1"] = JSON.stringify(history);
+        return true;
+    });
 }
 
 function enqueueMutation(player,task) {
@@ -202,12 +289,16 @@ function unloadBadgeState(playerId) {
 
 export {
     addBadgeOwnership,
+    appendBadgeManagementHistory,
+    getBadgeEarnedAt,
+    getBadgeManagementHistory,
     getBadgeRecord,
     getOwnedBadgeIds,
     isBadgeStateLoaded,
     loadBadgeState,
     ownsBadge,
     removeBadgeOwnership,
+    setBadgeEarnedAt,
     unloadBadgeState,
     updateBadgeRecord,
     validateBadgeRecord
