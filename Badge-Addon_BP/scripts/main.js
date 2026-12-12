@@ -1822,32 +1822,6 @@ async function showRankSelection(player) {
     refreshNameTag(player);
     return showRankSettings(player,"保存しました。");
 }
-async function showProfileMenu(player) {
-    const form = new ActionFormData().title("プロフィール").body("プロフィール関連の機能を選択してください。").button("§0プロフィールを見る").button("§0プロフィールを設定").button("§0戻る");
-    const result = await form.show(player);
-    if (result.canceled || result.selection === 2) return showMainMenu(player);
-    if (result.selection === 0) return showProfilePlayerList(player);
-    if (result.selection === 1) return showProfileSettings(player);
-}
-async function showProfileSettings(player) {
-    const settings = [
-        {key:"profile",label:"プロフィール全体"},
-        {key:"stats",label:"統計情報"},
-        {key:"ranking",label:"ランキングへの掲載"},
-        {key:"badges",label:"所持バッジ"}
-    ];
-    const form = new ActionFormData().title("プロフィール公開設定").body("公開・非公開を切り替えられます。初期設定はすべて公開です。");
-    for (const setting of settings) form.button((getProfileVisibility(player,setting.key) ? "§a[公開] " : "§c[非公開] ") + setting.label);
-    form.button("§0戻る");
-    const result = await form.show(player);
-    if (result.canceled || result.selection === settings.length) return showProfileMenu(player);
-    if (result.selection < 0 || result.selection >= settings.length) return showProfileSettings(player);
-    const selected = settings[result.selection];
-    setProfileVisibility(player,selected.key,!getProfileVisibility(player,selected.key));
-    player.sendMessage("§a" + selected.label + "を" + (getProfileVisibility(player,selected.key) ? "公開" : "非公開") + "に設定しました。");
-    return showProfileSettings(player);
-}
-
 async function showProfilePlayerList(player) {
     const administrator = isProfileAdministrator(player);
     const targets = world.getAllPlayers().filter(target=>isBadgeStateLoaded(target) && (target.id === player.id || administrator || getProfileVisibility(target,"profile")));
