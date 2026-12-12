@@ -60,20 +60,40 @@ function parseJsonProperty(id,raw) {
     if (id === "badge:earned_at_v1" && (!isPlainObject(value) || Object.values(value).some(item => !isFiniteNumber(item) || item < 0))) {
         return { status: "error",reason: "invalid_structure",property: id };
     }
-    if (id === "badge:management_history_v1" && (!Array.isArray(value) || value.some(item => !isPlainObject(item)))) {
-        return { status: "error",reason: "invalid_structure",property: id };
+    if (id === "badge:management_history_v1") {
+        if (!Array.isArray(value)) return { status: "error",reason: "invalid_structure",property: id };
+        for (const item of value) {
+            if (!isPlainObject(item) || typeof item.type !== "string" || typeof item.admin !== "string" || typeof item.reason !== "string" || !isFiniteNumber(item.at)) {
+                return { status: "error",reason: "invalid_structure",property: id };
+            }
+            if (item.type === "count_adjustment") {
+                if ((item.kind !== "idea" && item.kind !== "report") || !isFiniteNumber(item.before) || !isFiniteNumber(item.delta) || !isFiniteNumber(item.after) || item.before < 0 || item.after < 0) {
+                    return { status: "error",reason: "invalid_structure",property: id };
+                }
+            } else if (item.type === "badge_revoked") {
+                if (typeof item.badgeId !== "string" || item.badgeId.length === 0) {
+                    return { status: "error",reason: "invalid_structure",property: id };
+                }
+            } else {
+                return { status: "error",reason: "unknown_history_type",property: id };
+            }
+        }
     }
     if (id.startsWith("server:violation_record_")) {
-        if (!isPlainObject(value) || !Number.isInteger(value.id) || value.id < 1 || !isFiniteNumber(value.timestamp) || typeof value.action !== "string" || !isFiniteNumber(value.delta) || typeof value.description !== "string" || typeof value.admin !== "string" || !isFiniteNumber(value.relatedId)) {
+        const index = Number(id.slice("server:violation_record_".length));
+        if (!isPlainObject(value) || !Number.isInteger(index) || index < 1 || value.id !== index || !isFiniteNumber(value.timestamp) || value.timestamp < 0 || typeof value.action !== "string" || !isFiniteNumber(value.delta) || typeof value.description !== "string" || value.description.length > 200 || typeof value.admin !== "string" || value.admin.length > 40 || !isFiniteNumber(value.relatedId)) {
             return { status: "error",reason: "invalid_structure",property: id };
         }
     }
     if (id === "badge:block_category_counts") {
         if (!isPlainObject(value)) return { status: "error",reason: "invalid_structure",property: id };
         for (const kind of Object.keys(value)) {
+            if (kind !== "placed" && kind !== "broken") return { status: "error",reason: "invalid_structure",property: id };
             if (!isPlainObject(value[kind])) return { status: "error",reason: "invalid_structure",property: id };
-            for (const count of Object.values(value[kind])) {
-                if (!isFiniteNumber(count) || count < 0) return { status: "error",reason: "invalid_structure",property: id };
+            for (const [category,count] of Object.entries(value[kind])) {
+                if (!["wood","ore","plant","ground","stone","decor","other"].includes(category) || !isFiniteNumber(count) || count < 0) {
+                    return { status: "error",reason: "invalid_structure",property: id };
+                }
             }
         }
     }
@@ -151,11 +171,14 @@ function captureLegacyState(player,knownBadgeIds = []) {
     const rankTags = [];
     const progressTags = [];
     const integrationTags = [];
+    const permissionTags = [];
     for (const tag of tags) {
         if (tag.startsWith("badge-")) {
             const badgeId = tag.slice(6);
             if (known.has(badgeId)) legacyBadgeTags.push({ tag,badgeId });
             else unknownBadgeTags.push(tag);
+        } else if (tag === "badge_admin" || tag === "Server-Admin") {
+            permissionTags.push(tag);
         } else if (tag.startsWith("badge_")) {
             oldUnderscoreTags.push(tag);
         } else if (tag.startsWith("rank_")) {
@@ -189,6 +212,7 @@ function captureLegacyState(player,knownBadgeIds = []) {
         rankTags,
         progressTags,
         integrationTags,
+        permissionTags,
         warnings,
         errors
     };
