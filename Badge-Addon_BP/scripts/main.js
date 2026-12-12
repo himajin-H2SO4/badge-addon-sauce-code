@@ -37,6 +37,9 @@ const MIGRATION_PROPERTY = "badge:migration_v2_internal";
 const MIGRATION_BACKUP_PROPERTY = "badge:migration_backup_v2";
 const OWNED_BADGES_PROPERTY = "badge:owned_badges_v2";
 const DISPLAY_PROPERTY = "badge:display_order_v1";
+const PROFILE_PUBLIC_PROPERTY = "badge:profile_public_v1";
+const STATS_PUBLIC_PROPERTY = "badge:stats_public_v1";
+const FIRST_JOIN_PROPERTY = "badge:first_join_v1";
 const WAS_OPERATOR_PROPERTY = "badge:was_operator_v1";
 
 const PLAYTIME_PROPERTY = "badge:playtime_seconds";
@@ -1125,6 +1128,15 @@ function checkAllBadgeConditions(player) {
 function initializePlayer(player, isJoining = false) {
     migrateOldBadgeTags(player);
     syncRankTags(player);
+    if (typeof player.getDynamicProperty(FIRST_JOIN_PROPERTY) !== "number") {
+        player.setDynamicProperty(FIRST_JOIN_PROPERTY, Date.now());
+    }
+    if (typeof player.getDynamicProperty(PROFILE_PUBLIC_PROPERTY) !== "boolean") {
+        player.setDynamicProperty(PROFILE_PUBLIC_PROPERTY, true);
+    }
+    if (typeof player.getDynamicProperty(STATS_PUBLIC_PROPERTY) !== "boolean") {
+        player.setDynamicProperty(STATS_PUBLIC_PROPERTY, true);
+    }
     checkViolationDecay(player);
 
     if (BETA_PLAYER_IDS.includes(player.id)) {
@@ -1627,33 +1639,122 @@ async function showStatistics(player) {
     return showMainMenu(player);
 }
 
-async function showMainMenu(player) {
-    const isAdmin = player.hasTag(ADMIN_TAG);
+async async function showMainMenu(player) {
+    const actions = [
+        { label: "§0バッジ一覧", run: () => showOwnedBadges(player) },
+        { label: "§0表示設定", run: () => showDisplaySettings(player) },
+        { label: "§0バッジ図鑑", run: () => showEncyclopedia(player) },
+        { label: "§0統計", run: () => showStatistics(player) },
+        { label: "§0プロフィールを見る", run: () => showProfileList(player) },
+        { label: "§0プロフィールを設定", run: () => showProfileSettings(player) },
+        { label: "§0Discord連携", run: () => showDiscordAuthForm(player) }
+    ];
+
+    if (hasLuminote(player)) {
+        actions.push({ label: "§0Luminote 音楽設定", run: () => showLuminoteSettings(player) });
+    }
+    if (player.hasTag(ADMIN_TAG)) {
+        actions.push({ label: "§0管理者メニュー", run: () => showAdminMenu(player) });
+    }
 
     const form = new ActionFormData()
         .title("§dバッジメニュー")
-        .body(`所持バッジ: ${getOwnedBadges(player).length}個`)
-        .button("§0バッジ一覧")
-        .button("§0表示設定")
-        .button("§0バッジ図鑑")
-        .button("§0統計")
-        .button("§0Discord連携")
-        .button("§0Luminote 音楽設定");
-
-    if (isAdmin) form.button("§0管理者メニュー");
+        .body(`所持バッジ: ${getOwnedBadges(player).length}個`);
+    for (const action of actions) form.button(action.label);
 
     const res = await form.show(player);
     if (res.canceled) return;
-
-    if (res.selection === 0) return showOwnedBadges(player);
-    if (res.selection === 1) return showDisplaySettings(player);
-    if (res.selection === 2) return showEncyclopedia(player);
-    if (res.selection === 3) return showStatistics(player);
-    if (res.selection === 4) return showDiscordAuthForm(player);
-    if (res.selection === 5) return showLuminoteSettings(player);
-    if (isAdmin && res.selection === 6) return showAdminMenu(player);
+    const selected = actions[res.selection];
+    if (selected) return selected.run();
 }
 
+
+async function showProfileList(viewer) {
+    const players = world.getAllPlayers().sort((a,b) => {
+        const aOrder = a.getDynamicProperty(FIRST_JOIN_PROPERTY);
+        const bOrder = b.getDynamicProperty(FIRST_JOIN_PROPERTY);
+        const aTime = typeof aOrder === "number" ? aOrder : Number.MAX_SAFE_INTEGER;
+        const bTime = typeof bOrder === "number" ? bOrder : Number.MAX_SAFE_INTEGER;
+        return aTime - bTime || a.name.localeCompare(b.name);
+    });
+    const form = new ActionFormData()
+        .title("プロフィール")
+        .body("プロフィールを確認するプレイヤーを選択してください。");
+    for (const target of players) {
+        form.button(`§0${target.name}`);
+    }
+    form.button("§0戻る");
+    const res = await form.show(viewer);
+    if (res.canceled || res.selection === players.length) return showMainMenu(viewer);
+    const target = players[res.selection];
+    if (!target) return showProfileList(viewer);
+    return showProfilePage(viewer,target);
+}
+
+async function showProfilePage(viewer,target) {
+    const isSelf = viewer.id === target.id;
+    if (!isSelf && target.getDynamicProperty(PROFILE_PUBLIC_PROPERTY) !== true) {
+        const privateForm = new ActionFormData()
+            .title("プロフィール")
+            .body("このプレイヤーのプロフィールは非公開です。")
+            .button("§0戻る");
+        await privateForm.show(viewer);
+        return showProfileList(viewer);
+    }
+
+    const shownBadges = getDisplayOrder(target)
+        .map(id => BADGES.find(badge => badge.id === id))
+        .filter(Boolean);
+    const lines = [
+        `プレイヤー: ${target.name}`,
+        `ランク: ${getRankText(target).replace(/§./g,"").trim() || "なし"}`,
+        `表示中のバッジ: ${shownBadges.length}個`,
+        shownBadges.length > 0 ? shownBadges.map(badge => badge.name).join("、") : "なし"
+    ];
+
+    if (isSelf || target.getDynamicProperty(STATS_PUBLIC_PROPERTY) === true) {
+        const playHours = Math.floor(getNumberProperty(target,PLAYTIME_PROPERTY)/3600);
+        lines.push(
+            "",
+            "統計",
+            `総プレイ時間: ${playHours}時間`,
+            `累計ログイン日数: ${getNumberProperty(target,LOGIN_DAYS_PROPERTY)}日`,
+            `連続ログイン日数: ${getNumberProperty(target,LOGIN_STREAK_PROPERTY)}日`,
+            `設置ブロック数: ${getNumberProperty(target,PLACE_PROPERTY)}個`,
+            `破壊ブロック数: ${getNumberProperty(target,BROKEN_PROPERTY)}個`,
+            `移動距離: ${Math.floor(getNumberProperty(target,DISTANCE_PROPERTY))}m`,
+            `獲得バッジ数: ${getOwnedBadges(target).length}個`
+        );
+    } else {
+        lines.push("", "統計: 非公開");
+    }
+
+    const form = new ActionFormData()
+        .title("プロフィール")
+        .body(lines.join("\n"))
+        .button("§0戻る");
+    await form.show(viewer);
+    return showProfileList(viewer);
+}
+
+async function showProfileSettings(player) {
+    const profilePublic = player.getDynamicProperty(PROFILE_PUBLIC_PROPERTY) === true;
+    const statsPublic = player.getDynamicProperty(STATS_PUBLIC_PROPERTY) === true;
+    const form = new ActionFormData()
+        .title("プロフィール設定")
+        .body("公開設定を変更できます。")
+        .button(`§0プロフィール公開: ${profilePublic ? "ON" : "OFF"}`)
+        .button(`§0統計公開: ${statsPublic ? "ON" : "OFF"}`)
+        .button("§0戻る");
+    const res = await form.show(player);
+    if (res.canceled || res.selection === 2) return showMainMenu(player);
+    if (res.selection === 0) {
+        player.setDynamicProperty(PROFILE_PUBLIC_PROPERTY,!profilePublic);
+    } else if (res.selection === 1) {
+        player.setDynamicProperty(STATS_PUBLIC_PROPERTY,!statsPublic);
+    }
+    return showProfileSettings(player);
+}
 
 async function showOwnedBadges(player) {
     const owned = getOwnedBadges(player);
