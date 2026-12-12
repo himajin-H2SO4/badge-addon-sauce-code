@@ -120,7 +120,7 @@ test("player record validator rejects duplicate badge IDs and malformed violatio
 });
 
 import { readPlayerRecord,writePlayerRecord } from "../../Badge-Addon_BP/scripts/record-store-v4.js";
-import { addBadgeOwnership,appendBadgeManagementHistory,getBadgeDisplayOrder,getBadgeEarnedAt,getBadgeManagementHistory,getOwnedBadgeIds,loadBadgeState,ownsBadge,removeBadgeOwnership,setBadgeDisplayOrder,setBadgeEarnedAt,validateBadgeRecord } from "../../Badge-Addon_BP/scripts/badge-state-v4.js";
+import { addBadgeOwnership,appendBadgeManagementHistory,getBadgeDisplayOrder,getBadgeEarnedAt,getBadgeManagementHistory,getOwnedBadgeIds,getWasOperator,loadBadgeState,ownsBadge,removeBadgeOwnership,setBadgeDisplayOrder,setBadgeEarnedAt,setWasOperator,validateBadgeRecord } from "../../Badge-Addon_BP/scripts/badge-state-v4.js";
 
 class MockPlayer {
     constructor() {
@@ -435,6 +435,9 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/getBadgeDisplayOrder\(player\)/);
     assert.match(main,/setBadgeDisplayOrder\(player,normalized\)/);
     assert.doesNotMatch(main,/DISPLAY_PROPERTY/);
+    assert.match(main,/getWasOperator\(player\)/);
+    assert.match(main,/setWasOperator\(player,true\)/);
+    assert.doesNotMatch(main,/WAS_OPERATOR_PROPERTY/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
@@ -847,4 +850,24 @@ test("badge record validator rejects duplicate canonical display order IDs",() =
         legacyMetadata: {}
     };
     assert.equal(validateBadgeRecord(record),false);
+});
+
+test("operator history state uses the internal badge record",async() => {
+    const player = new MockPlayer();
+    player.id = "operator-history-player";
+    const record = {
+        ownedIds: [],
+        rankTagsAtMigration: [],
+        rankState: { normalOrder: [],lockedOrder: [],selectedNormal: null,selectedLocked: null,displayEnabled: true },
+        displayOrderLegacy: null,
+        displayOrderLegacyRaw: null,
+        legacyMetadata: { "badge:was_operator_v1": true }
+    };
+    await writePlayerRecord(player,"badges",record);
+    assert.equal((await loadBadgeState(player)).status,"ok");
+    assert.equal(getWasOperator(player),true);
+    const saved = await setWasOperator(player,false);
+    assert.equal(saved.status,"ok");
+    assert.equal(getWasOperator(player),false);
+    assert.equal(readPlayerRecord(player,"badges").value.legacyMetadata["badge:was_operator_v1"],false);
 });
