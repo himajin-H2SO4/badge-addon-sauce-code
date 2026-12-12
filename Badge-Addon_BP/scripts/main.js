@@ -32,6 +32,7 @@ import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfil
 import { DEFAULT_LUMINOTE_VOLUME,getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
 import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "./progress-state-v4.js";
 import { getLastLoginDate,getLoginStreak,getTotalLoginDays,loadStatsState,setLoginDayState,unloadStatsState } from "./stats-state-v4.js";
+import { applyViolationAdjustment,getViolationPoints,getViolationRecord,getViolationRecordCount,getViolationRecords,getViolationState,loadViolationState,unloadViolationState,updateViolationDecay } from "./violation-state-v4.js";
 import { calculateLoginDayUpdate } from "./login-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
@@ -49,12 +50,6 @@ const BLOCK_CATEGORY_PROPERTY = "badge:block_category_counts";
 const IDEA_ADOPTION_PROPERTY = "badge:idea_adoptions";
 const APPROVED_GRIEF_REPORT_PROPERTY = "badge:approved_grief_reports";
 const UNHEALTHY_BREAD_PROPERTY = "badge:unhealthy_bread_collection_v1";
-const VIOLATION_POINTS_PROPERTY = "server:violation_points";
-const VIOLATION_LAST_ADD_PROPERTY = "server:violation_last_add";
-const VIOLATION_DECAY_PERIODS_PROPERTY = "server:violation_decay_periods";
-const VIOLATION_DECAY_CHECK_PROPERTY = "server:violation_decay_check_day";
-const VIOLATION_RECORD_COUNT_PROPERTY = "server:violation_record_count";
-const VIOLATION_RECORD_PREFIX = "server:violation_record_";
 const VIOLATION_DECAY_MS = 180 * 24 * 60 * 60 * 1000;
 
 const STAMP_COUNT = 10;
@@ -1120,6 +1115,15 @@ async function initializePlayer(player,isJoining = false) {
         }
         return false;
     }
+    const violationLoaded = await loadViolationState(player);
+    if (violationLoaded.status !== "ok") {
+        console.warn(`[Badge] violation state load failed for ${player.name}: ${violationLoaded.reason}`);
+        try {
+            player.sendMessage("§c違反履歴を読み込めませんでした。管理者に連絡してください。");
+        } catch {
+        }
+        return false;
+    }
     const loaded = await loadBadgeState(player);
     if (loaded.status !== "ok") {
         console.warn(`[Badge] badge state load failed for ${player.name}: ${loaded.reason}`);
@@ -1135,7 +1139,7 @@ async function initializePlayer(player,isJoining = false) {
         console.warn(`[Badge] rank tag sync failed for ${player.name}: ${rankSync.reason}`);
         rankSyncWarnings.add(player.id);
     }
-    checkViolationDecay(player);
+    await checkViolationDecay(player);
     if (BETA_PLAYER_IDS.includes(player.id)) {
         await awardBadge(player,"beta",true);
     }
@@ -1337,61 +1341,32 @@ async function showLuminoteSettings(player) {
 }
 
 
-function getViolationPoints(player) {
-    return Math.max(0,Math.floor(getNumberProperty(player,VIOLATION_POINTS_PROPERTY)));
-}
+const violationWarnings = new Set();
 
-function getViolationRecordCount(player) {
-    return Math.max(0,Math.floor(getNumberProperty(player,VIOLATION_RECORD_COUNT_PROPERTY)));
-}
-
-function getViolationRecord(player,index) {
-    const raw = player.getDynamicProperty(`${VIOLATION_RECORD_PREFIX}${index}`);
-    if (typeof raw !== "string") return null;
-    try {
-        const record = JSON.parse(raw);
-        return record && typeof record === "object" ? record : null;
-    } catch {
-        return null;
-    }
-}
-
-function appendViolationRecord(player,record) {
-    const count = getViolationRecordCount(player)+1;
-    const safeRecord = {
-        id: count,
-        timestamp: Date.now(),
-        action: String(record.action ?? "unknown"),
-        delta: Number(record.delta) || 0,
-        description: String(record.description ?? "").slice(0,200),
-        admin: String(record.admin ?? "").slice(0,40),
-        relatedId: Number(record.relatedId) || 0
-    };
-    player.setDynamicProperty(`${VIOLATION_RECORD_PREFIX}${count}`,JSON.stringify(safeRecord));
-    player.setDynamicProperty(VIOLATION_RECORD_COUNT_PROPERTY,count);
-    return safeRecord;
-}
-
-function checkViolationDecay(player) {
+async function checkViolationDecay(player) {
+    const state = getViolationState(player);
     const today = getJSTDate();
-    if (player.getDynamicProperty(VIOLATION_DECAY_CHECK_PROPERTY) === today) return;
-    player.setDynamicProperty(VIOLATION_DECAY_CHECK_PROPERTY,today);
-    const lastAdd = Number(player.getDynamicProperty(VIOLATION_LAST_ADD_PROPERTY)) || 0;
-    if (!lastAdd) return;
-    const elapsedPeriods = Math.floor((Date.now()-lastAdd)/VIOLATION_DECAY_MS);
-    const processedPeriods = Math.max(0,Math.floor(getNumberProperty(player,VIOLATION_DECAY_PERIODS_PROPERTY)));
-    const due = elapsedPeriods-processedPeriods;
-    if (due <= 0) return;
-    const reduction = Math.min(getViolationPoints(player),due);
-    player.setDynamicProperty(VIOLATION_DECAY_PERIODS_PROPERTY,elapsedPeriods);
-    if (reduction <= 0) return;
-    player.setDynamicProperty(VIOLATION_POINTS_PROPERTY,getViolationPoints(player)-reduction);
-    appendViolationRecord(player,{
-        action:"auto_reduction",
-        delta:-reduction,
-        description:"180日間違反点数の追加がなかったため自動減点",
-        admin:"システム"
-    });
+    if (state.decayCheckDay === today) return { status: "ok",changed: false };
+    let elapsedPeriods = state.decayPeriods;
+    let reduction = 0;
+    if (state.lastAdd > 0) {
+        const elapsed = Math.floor((Date.now() - state.lastAdd) / VIOLATION_DECAY_MS);
+        const due = elapsed - state.decayPeriods;
+        if (due > 0) {
+            elapsedPeriods = elapsed;
+            reduction = Math.min(state.points,due);
+        }
+    }
+    const saved = await updateViolationDecay(player,today,elapsedPeriods,reduction);
+    if (saved.status !== "ok") {
+        if (!violationWarnings.has(player.id)) {
+            console.warn(`[Badge] violation decay save failed for ${player.name}: ${saved.reason}`);
+            violationWarnings.add(player.id);
+        }
+        return saved;
+    }
+    violationWarnings.delete(player.id);
+    return saved;
 }
 
 function isServerAdmin(player) {
@@ -2271,6 +2246,8 @@ world.afterEvents.playerLeave.subscribe(event => {
     unloadIntegrationState(event.playerId);
     unloadProgressState(event.playerId);
     unloadStatsState(event.playerId);
+    unloadViolationState(event.playerId);
+    violationWarnings.delete(event.playerId);
     pendingLoginDayPlayers.delete(event.playerId);
     loginDayWarnings.delete(event.playerId);
 });
@@ -2398,7 +2375,7 @@ system.runInterval(() => {
         try {
             updatePlaytime(player);
             if (!isBadgeStateLoaded(player)) continue;
-            checkViolationDecay(player);
+            checkViolationDecay(player).catch(error => console.warn(`[Badge] violation decay error for ${player.name}: ${error}`));
             checkChristmasLogin(player);
             checkAllBadgeConditions(player);
             checkSantaEquipment(player);
