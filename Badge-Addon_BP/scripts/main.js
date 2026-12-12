@@ -2285,12 +2285,19 @@ system.runInterval(() => {
     saveMovementDistances();
 }, 20);
 
+let lastJstDate = getJSTDate();
+
 system.runInterval(() => {
+    const today = getJSTDate();
+    const crossedJstMidnight = today !== lastJstDate;
+    if (crossedJstMidnight) lastJstDate = today;
+
     for (const player of world.getAllPlayers()) {
         try {
             updatePlaytime(player);
             checkViolationDecay(player);
             checkChristmasLogin(player);
+            if (crossedJstMidnight) updateLoginStreak(player);
             checkAllBadgeConditions(player);
             checkSantaEquipment(player);
             checkPlayerHeadBadge(player);
