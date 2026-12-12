@@ -222,7 +222,7 @@ function validatePlayerRecordV4(record) {
     if (!validateStringArray(integrations.legacyTags)) return false;
     if (!isObject(violations.records)) return false;
     for (const [id,value] of Object.entries(violations.records)) {
-        if (!/^\\d+$/.test(id) || typeof value !== "string") return false;
+        if (!/^[1-9]\\d*$/.test(id) || typeof value !== "string") return false;
         if (validateProperty("server:violation_record_" + id,value).status !== "ok") return false;
     }
     const violationIndexes = Object.keys(violations.records).map(Number).sort((a,b) => a - b);
