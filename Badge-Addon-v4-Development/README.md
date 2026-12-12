@@ -123,3 +123,15 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Tightened `validatePlayerRecordV4`: badge IDs and rank tags must be unique nonempty strings; legacy display order and integration tags must be valid string arrays; violation indexes must be numeric keys with string JSON payloads; optional legacy violation count must be a nonnegative integer; preservation arrays are validated.
 - Added regression cases for duplicate badge IDs and malformed violation indexes.
 - The workflow file and test suite are committed and verified from GitHub. No workflow run was returned for the checked commits, so CI execution is not yet confirmed; do not treat the suite as CI-passing until a run result is available.
+
+### Double-buffered player record store
+
+- Added `scripts/record-store-v4.js`. Each logical record has an active pointer and two storage slots. A write fills the inactive slot's UTF-8 chunks and slot metadata, then writes the active pointer last. Readers follow only the active pointer.
+- Each chunk is capped at 8,192 UTF-8 bytes; a record is limited to 64 chunks (up to 512 KiB of serialized JSON). This is an implementation ceiling, not a claim that the world/Realm can safely sustain that much data.
+- Slot metadata and active pointers include schema/revision information. Reads validate pointer, slot metadata, every chunk, total byte count, JSON, and the caller's schema validator.
+- Two-slot alternation avoids overwriting the currently active record while a replacement is prepared. Smaller replacements may leave unused old chunk properties in the inactive slot; the recorded chunk count makes them unreachable, and later reuse overwrites them.
+- Per-record write calls are serialized by player entity ID; the underlying storage write queue also serializes writes by player entity ID. Queue entries are removed after completion.
+- The commit uses the existing best-effort multi-property write/rollback helper. Minecraft does not document multi-property atomicity, so this is not described as crash-atomic. A world interruption during the pointer update remains a runtime reliability test item.
+- Added Node.js mock tests for first write/read, two-slot revision changes, inactive-slot write failure preserving the old active record, concurrent writes, invalid IDs, and corrupt pointers. Tests are committed but no GitHub Actions run result has been returned yet; execution is not confirmed.
+- Fixed migration record validation to use numeric violation indexes correctly and retain the complete original tag list plus progress tags, so categorization does not discard raw tag information.
+- Changed per-player write queues to use the stable Player entity ID where available, avoiding dependence on JavaScript wrapper object identity.
