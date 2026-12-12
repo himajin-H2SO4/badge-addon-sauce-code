@@ -26,7 +26,7 @@ import {
 
 import { BADGES, BADGE_RARITIES } from "./badges.js";
 import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
-import { addBadgeOwnership,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
+import { addBadgeOwnership,appendBadgeManagementHistory,getBadgeEarnedAt,getBadgeManagementHistory,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,setBadgeEarnedAt,unloadBadgeState } from "./badge-state-v4.js";
 import { formatRankTag,getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "./rank-state-v4.js";
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "./profile-state-v4.js";
 import { DEFAULT_LUMINOTE_VOLUME,getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
@@ -52,8 +52,6 @@ const BLOCK_CATEGORY_PROPERTY = "badge:block_category_counts";
 const IDEA_ADOPTION_PROPERTY = "badge:idea_adoptions";
 const APPROVED_GRIEF_REPORT_PROPERTY = "badge:approved_grief_reports";
 const UNHEALTHY_BREAD_PROPERTY = "badge:unhealthy_bread_collection_v1";
-const BADGE_EARNED_AT_PROPERTY = "badge:earned_at_v1";
-const BADGE_MANAGEMENT_HISTORY_PROPERTY = "badge:management_history_v1";
 const VIOLATION_POINTS_PROPERTY = "server:violation_points";
 const VIOLATION_LAST_ADD_PROPERTY = "server:violation_last_add";
 const VIOLATION_DECAY_PERIODS_PROPERTY = "server:violation_decay_periods";
@@ -360,50 +358,6 @@ function getNumberProperty(player, property) {
     return typeof value === "number" ? value : 0;
 }
 
-function getStringArrayProperty(player, property) {
-    const raw = player.getDynamicProperty(property);
-    if (typeof raw !== "string") return [];
-
-    try {
-        const parsed = JSON.parse(raw);
-        return Array.isArray(parsed) ? parsed : [];
-    } catch {
-        return [];
-    }
-}
-
-function setStringArrayProperty(player, property, array) {
-    player.setDynamicProperty(
-        property,
-        JSON.stringify([...new Set(array)])
-    );
-}
-
-function getJsonObjectProperty(player,property) {
-    const raw = player.getDynamicProperty(property);
-    if (typeof raw !== "string") return {};
-    try {
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-    } catch {
-        return {};
-    }
-}
-
-function setBadgeEarnedAt(player,badgeId,timestamp) {
-    if (!MANAGED_BADGE_IDS.has(badgeId)) return;
-    const data = getJsonObjectProperty(player,BADGE_EARNED_AT_PROPERTY);
-    data[badgeId] = timestamp;
-    player.setDynamicProperty(BADGE_EARNED_AT_PROPERTY,JSON.stringify(data));
-}
-
-function appendBadgeManagementHistory(player,entry) {
-    const history = getStringArrayProperty(player,BADGE_MANAGEMENT_HISTORY_PROPERTY);
-    history.push(entry);
-    if (history.length > 100) history.splice(0,history.length - 100);
-    player.setDynamicProperty(BADGE_MANAGEMENT_HISTORY_PROPERTY,JSON.stringify(history));
-}
-
 function getBlockCategory(typeId) {
     const id = String(typeId ?? "").replace(/^minecraft:/,"");
     const woodPrefix = /^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_/;
@@ -597,10 +551,9 @@ async function awardBadge(player,id,notify = true) {
     }
     if (!ownership.changed) return false;
     checkCollectionBadges(player);
-    try {
-        setBadgeEarnedAt(player,id,Date.now());
-    } catch (error) {
-        console.warn(`[Badge] earned-at save failed for ${player.name}: ${error}`);
+    if (MANAGED_BADGE_IDS.has(id)) {
+        const earnedAt = await setBadgeEarnedAt(player,id,Date.now());
+        if (earnedAt.status !== "ok") console.warn(`[Badge] earned-at save failed for ${player.name}: ${earnedAt.reason}`);
     }
     if (notify) {
         const badge = BADGES.find(b => b.id === id);
@@ -782,11 +735,8 @@ async function revokeConditionBadge(player,id,reason) {
         return false;
     }
     if (!ownership.changed) return false;
-    try {
-        appendBadgeManagementHistory(player,{type:"badge_revoked",badgeId:id,reason,admin:"system",at:Date.now()});
-    } catch (error) {
-        console.warn(`[Badge] revocation history save failed for ${player.name}: ${error}`);
-    }
+    const historySaved = await appendBadgeManagementHistory(player,{type:"badge_revoked",badgeId:id,reason,admin:"system",at:Date.now()});
+    if (historySaved.status !== "ok") console.warn(`[Badge] revocation history save failed for ${player.name}: ${historySaved.reason}`);
     try {
         const currentOrder = getDisplayOrder(player).filter(badgeId => badgeId !== id);
         saveDisplayOrder(player,currentOrder);
@@ -1058,7 +1008,8 @@ async function applyCountAdjustment(admin,target,kind,delta,reason) {
     const saved = await adjustProgressNumber(target,property,delta);
     if (saved.status !== "ok") return saved;
     syncCountTierBadges(target,kind);
-    appendBadgeManagementHistory(target,{type:"count_adjustment",kind,before:saved.before,delta,after:saved.after,reason,admin:admin.name,at:Date.now()});
+    const historySaved = await appendBadgeManagementHistory(target,{type:"count_adjustment",kind,before:saved.before,delta,after:saved.after,reason,admin:admin.name,at:Date.now()});
+    if (historySaved.status !== "ok") console.warn(`[Badge] count adjustment history save failed for ${target.name}: ${historySaved.reason}`);
     return { status: "ok" };
 }
 
@@ -2144,7 +2095,7 @@ async function showEncyclopedia(player) {
     }
 
     const badge = visible[res.selection];
-    const earnedAt = getJsonObjectProperty(player,BADGE_EARNED_AT_PROPERTY)[badge.id];
+    const earnedAt = getBadgeEarnedAt(player,badge.id);
     const earnedAtText = typeof earnedAt === "number"
         ? `\n§7獲得日時: ${new Date(earnedAt).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})}`
         : "";
@@ -2267,7 +2218,7 @@ async function showCountAdjustmentForm(admin,target,kind) {
 }
 
 async function showCountAdjustmentHistory(admin,target,kind) {
-    const history = getStringArrayProperty(target,BADGE_MANAGEMENT_HISTORY_PROPERTY).filter(entry => entry && (entry.kind === kind || (entry.type === "badge_revoked" && ((kind === "idea" && String(entry.badgeId).startsWith("idea-")) || (kind === "report" && String(entry.badgeId).startsWith("grief-"))))));
+    const history = getBadgeManagementHistory(target).filter(entry => entry && (entry.kind === kind || (entry.type === "badge_revoked" && ((kind === "idea" && String(entry.badgeId).startsWith("idea-")) || (kind === "report" && String(entry.badgeId).startsWith("grief-"))))));
     const lines = history.slice(-10).reverse().map(entry => {
         const date = new Date(Number(entry.at) || 0).toISOString().replace("T"," ").slice(0,19);
         if (entry.type === "count_adjustment") return `${date}\n${entry.before} ${entry.delta >= 0 ? "+" : ""}${entry.delta} = ${entry.after}\n理由: ${entry.reason}\n管理者: ${entry.admin}`;
