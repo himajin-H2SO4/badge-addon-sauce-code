@@ -65,6 +65,27 @@ test("player record groups known legacy values and retains unknown values",() =>
     assert.equal(payload.legacyProperties["badge:playtime_seconds"],120);
 });
 
+test("all legacy gameplay statistics and block-category breakdowns are preserved in the stats record",() => {
+    const payload = makePayload();
+    const values = {
+        "badge:playtime_seconds": 98765,
+        "badge:login_streak": 8,
+        "badge:last_login_date": "2026-12-12",
+        "badge:total_login_days": 42,
+        "badge:move_distance": 123456.75,
+        "badge:placed_blocks": 54321,
+        "badge:broken_blocks": 43210,
+        "badge:block_category_counts": JSON.stringify({
+            placed: { wood: 100,stone: 200,other: 300 },
+            broken: { wood: 400,stone: 500,other: 600 }
+        })
+    };
+    payload.legacyProperties = { ...payload.legacyProperties,...values };
+    const record = buildPlayerRecordV4(payload);
+    assert.equal(validatePlayerRecordV4(record),true);
+    for (const [key,value] of Object.entries(values)) assert.equal(record.records.stats[key],value);
+});
+
 test("player record builder rejects malformed payload arrays",() => {
     const payload = makePayload();
     payload.badgeOwnership = ["valid",null];
