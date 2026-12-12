@@ -1131,7 +1131,7 @@ async function showDiscordUnlinkConfirmForm(player) {
         return showMainMenu(player);
     } else {
         if (res.selection === 0) {
-            unlinkDiscord(player, { notifyPlayer: true });
+            await unlinkDiscord(player,{ notifyPlayer: true });
             return showMainMenu(player);
         }
         return showMainMenu(player);
@@ -1163,7 +1163,7 @@ async function showDiscordAuthForm(player) {
 
     player.setDynamicProperty(DISCORD_LINKED_PROPERTY, true);
     player.setDynamicProperty(DISCORD_USERNAME_PROPERTY, verifiedUsername);
-    awardBadge(player, "discord", true);
+    await awardBadge(player,"discord",true);
     await showIssuedDiscordVerifyCodeForm(player, verifiedUsername);
 }
 
