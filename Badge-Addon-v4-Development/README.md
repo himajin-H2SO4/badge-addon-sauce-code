@@ -30,3 +30,12 @@ This branch is based on the verified v3.0.0 source in beta/v2.2.0-beta.1.
 ## Source audit
 
 The v3.0.0 persistent-data audit and migration hazards are documented in [`source-audit-v3.md`](./source-audit-v3.md).
+
+## migration-v4.js
+
+- Adds a read-only preflight snapshot of a joining Player's existing Dynamic Property IDs and values, plus the player's current tags.
+- Checks known legacy fields for expected primitive types and parses known JSON fields without replacing malformed values.
+- Separates `badge-` possession tags, unknown badge IDs, legacy `badge_` tags, rank tags, progress tags, and Luminote integration tags.
+- Unknown properties and tags remain in the captured snapshot; this module does not delete tags or properties and does not write a migration marker.
+- Reports validation errors and non-fatal measurement warnings so migration can be held before any destructive step.
+- The module is not imported by `main.js` yet and has not been runtime-tested in Bedrock. It is a preflight building block, not an active migration.
