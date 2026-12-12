@@ -167,3 +167,11 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Removed the manual badge-grant admin UI. Admin rank management is now read-only; legacy `badge:rank_display` is preserved as data but is no longer used as rank ownership or displayed as a fallback.
 - Added syntax checking for all BP script files to `npm test`, plus static main-script checks for the internal ownership path and removed admin/tag-based paths.
 - These are source changes only. No Bedrock/Realms runtime test has been performed, and GitHub Actions has not returned a run result; do not treat the addon as runtime-verified.
+
+### Permanent and condition-bound badge behavior
+
+- All badge definitions without a valid `permanent: false` default to permanent behavior. Only the existing movement and placement tier badges are explicitly marked `permanent: false`, matching the previous condition-based revocation scope.
+- Condition-bound badges are revoked only when their related numeric statistic can be read and validated. A malformed/throwing read, or a missing statistic for a player who already owns a related badge, preserves current ownership.
+- Condition-bound revocation updates internal ownership and management history but does not send a revocation chat notice. Reacquisition uses the normal badge acquisition notice.
+- Repeated read failures are logged once per player until a later successful evaluation, avoiding console spam.
+- Added catalog and static source tests for the default-permanent rule, movement/placement exceptions, safe read path, silent revocation, and normal reacquisition notice. Test execution remains unconfirmed.
