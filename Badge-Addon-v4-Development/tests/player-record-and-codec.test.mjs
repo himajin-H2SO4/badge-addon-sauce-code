@@ -349,3 +349,21 @@ test("badge state does not update cache when persistence fails",async() => {
     assert.equal(ownsBadge(player,"alpha"),true);
     assert.equal(ownsBadge(player,"beta"),false);
 });
+
+test("badge state deduplicates repeated pending ownership requests",async() => {
+    const player = new MockPlayer();
+    const seed = {
+        ownedIds: [],
+        rankTagsAtMigration: [],
+        displayOrderLegacy: null,
+        displayOrderLegacyRaw: null,
+        legacyMetadata: {}
+    };
+    await writePlayerRecord(player,"badges",seed);
+    await loadBadgeState(player);
+    const first = addBadgeOwnership(player,"queued");
+    const second = addBadgeOwnership(player,"queued");
+    assert.equal(first,second);
+    assert.equal((await first).changed,true);
+    assert.equal(ownsBadge(player,"queued"),true);
+});
