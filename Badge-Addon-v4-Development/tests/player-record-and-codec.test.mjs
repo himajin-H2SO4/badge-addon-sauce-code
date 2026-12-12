@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { buildPlayerRecordV4,validateMigrationPayload,validatePlayerRecordV4 } from "../../Badge-Addon_BP/scripts/player-record-v4.js";
 import { captureLegacyState } from "../../Badge-Addon_BP/scripts/migration-v4.js";
 import { buildMigrationPayload } from "../../Badge-Addon_BP/scripts/migration-payload-v4.js";
-import { runLegacyMigrationV4 } from "../../Badge-Addon_BP/scripts/legacy-migration-runner-v4.js";
+import { readAllPlayerRecords,runLegacyMigrationV4 } from "../../Badge-Addon_BP/scripts/legacy-migration-runner-v4.js";
 import { encodeRecord,decodeRecord } from "../../Badge-Addon_BP/scripts/record-codec-v4.js";
 import { getUtf8ByteLength } from "../../Badge-Addon_BP/scripts/storage-v4.js";
 
@@ -261,6 +261,10 @@ test("legacy migration commits verified records before removing known badge tags
     assert.equal(player.hasTag("rank_gold"),true);
     const badges = readPlayerRecord(player,"badges");
     assert.deepEqual(badges.value.ownedIds,["alpha"]);
+    const completeRecords = readAllPlayerRecords(player);
+    assert.equal(completeRecords.status,"ok");
+    assert.equal(completeRecords.record.records.violations.records["1"] !== undefined,true);
+    assert.equal(completeRecords.record.records.violations.recordPageCount,1);
     const legacy = readPlayerRecord(player,"legacy");
     assert.equal(legacy.value.unclassifiedProperties["badge:v4:migration_state"],undefined);
     assert.equal(JSON.parse(player.getDynamicProperty("badge:v4:migration_state")).stage,"complete");
@@ -281,4 +285,27 @@ test("legacy migration resumes after a partial record write without losing sourc
     const legacy = readPlayerRecord(player,"legacy");
     assert.equal(legacy.value.unclassifiedProperties["badge:v4:migration_state"],undefined);
     assert.equal(legacy.value.unclassifiedProperties["badge:v4:rec:stats:active"],undefined);
+});
+
+test("legacy migration splits large violation histories into bounded pages",async() => {
+    const player = new MockLegacyPlayer();
+    for (let id = 2; id <= 130; id++) {
+        player.properties.set("server:violation_record_" + id,JSON.stringify({
+            id,
+            timestamp: 123456789 + id,
+            action: "addition",
+            delta: 1,
+            description: "fixture",
+            admin: "admin",
+            relatedId: 0
+        }));
+    }
+    player.properties.set("server:violation_record_count",130);
+    const result = await runLegacyMigrationV4(player,["alpha"]);
+    assert.equal(result.status,"ok");
+    const complete = readAllPlayerRecords(player);
+    assert.equal(complete.status,"ok");
+    assert.equal(complete.record.records.violations.recordPageCount,3);
+    assert.equal(Object.keys(complete.record.records.violations.records).length,130);
+    assert.equal(complete.record.records.violations.records["130"] !== undefined,true);
 });
