@@ -338,7 +338,10 @@ async function unlinkDiscord(player,{ notifyPlayer = true } = {}) {
     }
 
     const cleared = await setDiscordLinkState(player,false,"");
-    if (cleared.status !== "ok") return false;
+    if (cleared.status !== "ok") {
+        player.sendMessage("§cDiscord連携情報を解除できませんでした。もう一度お試しください。");
+        return false;
+    }
 
     const currentOrder = getDisplayOrder(player).filter(id => id !== "discord");
     saveDisplayOrder(player, currentOrder);
