@@ -29,6 +29,7 @@ import {
 import { BADGES, BADGE_RARITIES } from "./badges.js";
 import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
 import { addBadgeOwnership,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
+import { formatRankTag,getDisplayedRank,getRankState,selectRank,setRankDisplayEnabled,syncRankState } from "./rank-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
@@ -550,15 +551,9 @@ function saveDisplayOrder(player, ids) {
 }
 
 function getRankText(player) {
-    const rankTags = player.getTags().filter(tag => tag.startsWith("rank_"));
-    const lockedRank = rankTags.find(tag => tag.endsWith("_locked"));
-    const rankTag = lockedRank ?? rankTags.find(tag => !tag.endsWith("_locked"));
+    const rankTag = getDisplayedRank(player);
     if (!rankTag) return "";
-    let value = rankTag.substring(5);
-    if (value.endsWith("_locked")) value = value.slice(0,-7);
-    const colorMatch = value.match(/^§([0-9a-fk-or])_(.+)$/i);
-    if (colorMatch) return ` §${colorMatch[1]}[${colorMatch[2]}]§r`;
-    return ` §b[${value}]§r`;
+    return " §b[" + formatRankTag(rankTag) + "]§r";
 }
 function refreshNameTag(player) {
     try {
@@ -711,6 +706,7 @@ function updateLoginStreak(player) {
 const previousLocations = new Map();
 const pendingDistances = new Map();
 const conditionReadWarnings = new Set();
+const rankSyncWarnings = new Set();
 
 function updateMovementDistance() {
     for (const player of world.getAllPlayers()) {
@@ -1089,6 +1085,12 @@ async function initializePlayer(player,isJoining = false) {
         } catch {
         }
         return false;
+    }
+    const rankSync = await syncRankState(player);
+    if (rankSync.status === "ok") rankSyncWarnings.delete(player.id);
+    else if (!rankSyncWarnings.has(player.id)) {
+        console.warn(`[Badge] rank tag sync failed for ${player.name}: ${rankSync.reason}`);
+        rankSyncWarnings.add(player.id);
     }
     checkViolationDecay(player);
     if (BETA_PLAYER_IDS.includes(player.id)) {
@@ -2131,8 +2133,27 @@ world.afterEvents.playerSpawn.subscribe(event => {
 world.afterEvents.playerLeave.subscribe(event => {
     previousLocations.delete(event.playerId);
     conditionReadWarnings.delete(event.playerId);
+    rankSyncWarnings.delete(event.playerId);
     unloadBadgeState(event.playerId);
 });
+
+system.runInterval(() => {
+    for (const player of world.getAllPlayers()) {
+        if (!isBadgeStateLoaded(player)) continue;
+        syncRankState(player).then(result => {
+            if (result.status === "ok") rankSyncWarnings.delete(player.id);
+            else if (!rankSyncWarnings.has(player.id)) {
+                console.warn(`[Badge] rank tag sync failed for ${player.name}: ${result.reason}`);
+                rankSyncWarnings.add(player.id);
+            }
+        }).catch(error => {
+            if (!rankSyncWarnings.has(player.id)) {
+                console.warn(`[Badge] rank tag sync failed for ${player.name}: ${error}`);
+                rankSyncWarnings.add(player.id);
+            }
+        });
+    }
+},100);
 
 world.afterEvents.itemUse.subscribe(event => {
     const player = event.source;
