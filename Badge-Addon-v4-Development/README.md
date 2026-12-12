@@ -243,3 +243,13 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Main initialization loads integration state before enabling badge/menu processing, and player leave releases its cache.
 - GitHub Actions run #92 for commit `b458bbe7f1b35dcb5a6c0463d4dc91a57ed9c803` succeeded: all BP script syntax checks passed; Node regression tests reported 31 passed, 0 failed.
 - Verification remains limited to syntax checks and Node.js mocks. Bedrock/Realms runtime and Luminote cross-addon behavior are not yet tested.
+
+### Discord linkage runtime adapter
+
+- Migration now creates typed `integrations.discord` state from the legacy linked flag and username while retaining the original legacy Dynamic Property keys in the record for compatibility/audit.
+- `integration-state-v4.js` now loads, caches, validates, serializes, writes, and reads back Discord linkage state through the same integrations record as Luminote settings.
+- Discord authentication still uses the existing username/token code format and validation window. Only the persistence path changed; a failed save does not update the cached link state or proceed as a successful link.
+- Unlinking removes the internal Discord badge first, then clears the integration record. If clearing fails, the old cached link state remains so the player can retry; display-order cleanup only follows a successful clear.
+- Earlier integration records without typed Discord state are upgraded from the preserved `badge:discord_linked_v1` and `badge:discord_username_v1` fields. Invalid legacy types are rejected without replacing the source record.
+- GitHub Actions run #98 for commit `6540fff3ec6e5fc33f9eec12e82dfe0fa92e1ce5` succeeded: all BP script syntax checks passed; Node regression tests reported 33 passed, 0 failed.
+- Bedrock/Realms execution and actual Discord external verification remain untested.
