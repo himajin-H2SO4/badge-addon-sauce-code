@@ -1647,6 +1647,7 @@ async async function showMainMenu(player) {
         { label: "§0統計", run: () => showStatistics(player) },
         { label: "§0プロフィールを見る", run: () => showProfileList(player) },
         { label: "§0プロフィールを設定", run: () => showProfileSettings(player) },
+        { label: "§0ランキング", run: () => showRankingMenu(player) },
         { label: "§0Discord連携", run: () => showDiscordAuthForm(player) }
     ];
 
@@ -1668,6 +1669,57 @@ async async function showMainMenu(player) {
     if (selected) return selected.run();
 }
 
+
+const RANKING_DEFINITIONS = [
+    { id: "playtime", label: "プレイ時間", value: player => getNumberProperty(player,PLAYTIME_PROPERTY), format: value => `${Math.floor(value / 3600)}時間` },
+    { id: "login", label: "ログイン日数", value: player => getNumberProperty(player,LOGIN_DAYS_PROPERTY), format: value => `${value}日` },
+    { id: "placed", label: "設置ブロック数", value: player => getNumberProperty(player,PLACE_PROPERTY), format: value => `${value.toLocaleString("ja-JP")}個` },
+    { id: "broken", label: "破壊ブロック数", value: player => getNumberProperty(player,BROKEN_PROPERTY), format: value => `${value.toLocaleString("ja-JP")}個` },
+    { id: "distance", label: "移動距離", value: player => getNumberProperty(player,DISTANCE_PROPERTY), format: value => `${Math.floor(value).toLocaleString("ja-JP")}m` },
+    { id: "badges", label: "獲得バッジ数", value: player => getOwnedBadges(player).length, format: value => `${value}個` }
+];
+
+async function showRankingMenu(player) {
+    const form = new ActionFormData()
+        .title("ランキング")
+        .body("現在オンラインのプレイヤーを対象に、表示を開いた時点の記録で集計します。")
+        .button("§0プレイ時間")
+        .button("§0ログイン日数")
+        .button("§0設置ブロック数")
+        .button("§0破壊ブロック数")
+        .button("§0移動距離")
+        .button("§0獲得バッジ数")
+        .button("§0戻る");
+    const res = await form.show(player);
+    if (res.canceled || res.selection === 6) return showMainMenu(player);
+    const definition = RANKING_DEFINITIONS[res.selection];
+    if (!definition) return showRankingMenu(player);
+    return showRankingPage(player,definition);
+}
+
+async function showRankingPage(viewer,definition) {
+    const snapshot = world.getAllPlayers().map(target => ({
+        id: target.id,
+        name: target.name,
+        score: definition.value(target)
+    })).sort((a,b) => b.score - a.score || a.name.localeCompare(b.name));
+    const cutoff = snapshot.length >= 15 ? snapshot[14].score : null;
+    const visible = cutoff === null ? snapshot : snapshot.filter(entry => entry.score >= cutoff);
+    let previousScore = null;
+    let previousRank = 0;
+    const lines = visible.map((entry,index) => {
+        const rank = previousScore === entry.score ? previousRank : index + 1;
+        previousScore = entry.score;
+        previousRank = rank;
+        return `${rank}位  ${entry.name}  -  ${definition.format(entry.score)}`;
+    });
+    const form = new ActionFormData()
+        .title(`${definition.label}ランキング`)
+        .body(lines.length > 0 ? lines.join("\n") : "対象プレイヤーがいません。")
+        .button("§0戻る");
+    await form.show(viewer);
+    return showRankingMenu(viewer);
+}
 
 async function showProfileList(viewer) {
     const players = world.getAllPlayers().sort((a,b) => {
