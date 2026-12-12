@@ -26,7 +26,7 @@ import {
 
 import { BADGES, BADGE_RARITIES } from "./badges.js";
 import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
-import { addBadgeOwnership,appendBadgeManagementHistory,getBadgeDisplayOrder,getBadgeEarnedAt,getBadgeManagementHistory,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,setBadgeDisplayOrder,setBadgeEarnedAt,unloadBadgeState } from "./badge-state-v4.js";
+import { addBadgeOwnership,appendBadgeManagementHistory,getBadgeDisplayOrder,getBadgeEarnedAt,getBadgeManagementHistory,getWasOperator,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,setBadgeDisplayOrder,setBadgeEarnedAt,setWasOperator,unloadBadgeState } from "./badge-state-v4.js";
 import { formatRankTag,getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "./rank-state-v4.js";
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "./profile-state-v4.js";
 import { DEFAULT_LUMINOTE_VOLUME,getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
@@ -36,7 +36,6 @@ const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
 
 
-const WAS_OPERATOR_PROPERTY = "badge:was_operator_v1";
 
 const PLAYTIME_PROPERTY = "badge:playtime_seconds";
 const LOGIN_STREAK_PROPERTY = "badge:login_streak";
@@ -565,27 +564,24 @@ function playBadgeSound(player, badgeId) {
 
 async function syncOperatorBadge(player) {
     try {
-        const isOperator =
-            player.playerPermissionLevel === PlayerPermissionLevel.Operator;
-
-        const wasOperator =
-            player.getDynamicProperty(WAS_OPERATOR_PROPERTY) === true;
-
+        const isOperator = player.playerPermissionLevel === PlayerPermissionLevel.Operator;
+        const wasOperator = getWasOperator(player);
         if (isOperator) {
             if (ownsBadge(player,FORMER_OP_BADGE_ID)) {
                 const removed = await removeBadgeOwnership(player,FORMER_OP_BADGE_ID);
                 if (removed.status !== "ok") return;
             }
             await awardBadge(player,CURRENT_OP_BADGE_ID,true);
-            player.setDynamicProperty(WAS_OPERATOR_PROPERTY, true);
-
+            const saved = await setWasOperator(player,true);
+            if (saved.status !== "ok") console.warn(`[Badge] operator state save failed for ${player.name}: ${saved.reason}`);
         } else if (wasOperator) {
             if (ownsBadge(player,CURRENT_OP_BADGE_ID)) {
                 const removed = await removeBadgeOwnership(player,CURRENT_OP_BADGE_ID);
                 if (removed.status !== "ok") return;
             }
             await awardBadge(player,FORMER_OP_BADGE_ID,true);
-            player.setDynamicProperty(WAS_OPERATOR_PROPERTY, false);
+            const saved = await setWasOperator(player,false);
+            if (saved.status !== "ok") console.warn(`[Badge] operator state save failed for ${player.name}: ${saved.reason}`);
         }
     } catch (error) {
         console.warn(`[Badge] OP check failed for ${player.name}: ${error}`);
