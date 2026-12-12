@@ -64,9 +64,9 @@ function getRankState(player) {
     return getBadgeRecord(player)?.rankState ?? null;
 }
 
-function getDisplayedRank(player) {
+function getSelectedRank(player) {
     const state = getRankState(player);
-    if (!state || !state.displayEnabled) return null;
+    if (!state) return null;
     const tags = readRankTags(player);
     if (tags.status !== "ok") return state.selectedLocked ?? state.selectedNormal ?? null;
     if (tags.locked.length > 0) {
@@ -77,6 +77,11 @@ function getDisplayedRank(player) {
     return state.normalOrder.find(tag => tags.normal.includes(tag)) ?? tags.normal[0] ?? null;
 }
 
+function getDisplayedRank(player) {
+    const state = getRankState(player);
+    if (!state || !state.displayEnabled) return null;
+    return getSelectedRank(player);
+}
 function setRankDisplayEnabled(player,enabled) {
     if (typeof enabled !== "boolean") return Promise.resolve({ status: "error",reason: "invalid_display_setting" });
     return updateBadgeRecord(player,record => {
@@ -135,6 +140,7 @@ export {
     formatRankTag,
     getDisplayedRank,
     getRankState,
+    getSelectedRank,
     readRankTags,
     selectRank,
     setRankDisplayEnabled,
