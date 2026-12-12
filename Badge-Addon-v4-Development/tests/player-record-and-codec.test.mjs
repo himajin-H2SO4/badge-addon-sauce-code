@@ -263,7 +263,7 @@ test("legacy migration commits verified records before removing known badge tags
     assert.equal(player.hasTag("rank_gold"),true);
     const badges = readPlayerRecord(player,"badges");
     assert.deepEqual(badges.value.ownedIds,["alpha"]);
-    const completeRecords = readAllPlayerRecords(player);
+    const completeRecords = await readAllPlayerRecords(player);
     assert.equal(completeRecords.status,"ok");
     assert.equal(completeRecords.record.records.violations.records["1"] !== undefined,true);
     assert.equal(completeRecords.record.records.violations.recordPageCount,1);
@@ -305,7 +305,7 @@ test("legacy migration splits large violation histories into bounded pages",asyn
     player.properties.set("server:violation_record_count",130);
     const result = await runLegacyMigrationV4(player,["alpha"]);
     assert.equal(result.status,"ok");
-    const complete = readAllPlayerRecords(player);
+    const complete = await readAllPlayerRecords(player);
     assert.equal(complete.status,"ok");
     assert.equal(complete.record.records.violations.recordPageCount,3);
     assert.equal(Object.keys(complete.record.records.violations.records).length,130);
