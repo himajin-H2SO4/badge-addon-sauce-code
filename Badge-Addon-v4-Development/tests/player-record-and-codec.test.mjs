@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildPlayerRecordV4,validateMigrationPayload,validatePlayerRecordV4 } from "../../Badge-Addon_BP/scripts/player-record-v4.js";
+import { captureLegacyState } from "../../Badge-Addon_BP/scripts/migration-v4.js";
+import { buildMigrationPayload } from "../../Badge-Addon_BP/scripts/migration-payload-v4.js";
 import { encodeRecord,decodeRecord } from "../../Badge-Addon_BP/scripts/record-codec-v4.js";
 import { getUtf8ByteLength } from "../../Badge-Addon_BP/scripts/storage-v4.js";
 
@@ -172,4 +174,55 @@ test("record store rejects invalid identifiers and corrupted active pointers",as
     player.properties.set("badge:v4:rec:stats:active","not-json");
     assert.equal(readPlayerRecord(player,"stats").reason,"metadata_invalid_json");
     assert.equal((await writePlayerRecord(player,"stats",{ value: 1 })).reason,"active_pointer_unreadable");
+});
+
+class MockLegacyPlayer {
+    constructor() {
+        this.id = "legacy-fixture-player";
+        this.properties = new Map([
+            ["badge:playtime_seconds",120],
+            ["badge:display_order_v1","[\"alpha\",\"beta\"]"],
+            ["badge:public_profile",false],
+            ["badge:discord_username_v1","example_user"],
+            ["server:violation_points",4],
+            ["server:violation_record_count",1],
+            ["server:violation_record_1",JSON.stringify({ id: 1,timestamp: 123456789,action: "addition",delta: 4,description: "fixture",admin: "admin",relatedId: 0 })],
+            ["custom:future_property",{ x: 1,y: 2,z: 3 }]
+        ]);
+        this.tags = ["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","badge_legacy","future_tag"];
+    }
+
+    getDynamicPropertyIds() {
+        return [...this.properties.keys()];
+    }
+
+    getDynamicProperty(id) {
+        return this.properties.get(id);
+    }
+
+    getTags() {
+        return [...this.tags];
+    }
+
+    getDynamicPropertyTotalByteCount() {
+        return 4096;
+    }
+}
+
+test("legacy snapshot migrates through payload into a validated player record",() => {
+    const player = new MockLegacyPlayer();
+    const snapshot = captureLegacyState(player,["alpha"]);
+    assert.equal(snapshot.status,"ok");
+    const payload = buildMigrationPayload(snapshot,["alpha"]);
+    assert.equal(payload.status,"ok");
+    const record = buildPlayerRecordV4(payload);
+    assert.equal(validatePlayerRecordV4(record),true);
+    assert.deepEqual(record.records.badges.ownedIds,["alpha"]);
+    assert.deepEqual(record.records.badges.rankTags,["rank_gold"]);
+    assert.deepEqual(record.records.legacy.permissionTags,["badge_admin"]);
+    assert.deepEqual(record.records.legacy.progressTags,["stamp_1"]);
+    assert.deepEqual(record.records.legacy.rawTags,player.tags);
+    assert.equal(record.records.violations.records["1"] !== undefined,true);
+    assert.deepEqual(record.records.legacy.unclassifiedProperties["custom:future_property"],{ x: 1,y: 2,z: 3 });
+    assert.deepEqual(player.tags,["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","badge_legacy","future_tag"]);
 });
