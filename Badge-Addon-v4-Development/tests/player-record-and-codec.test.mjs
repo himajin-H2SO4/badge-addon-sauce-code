@@ -415,7 +415,7 @@ import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfil
 import { getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "../../Badge-Addon_BP/scripts/integration-state-v4.js";
 import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "../../Badge-Addon_BP/scripts/progress-state-v4.js";
 import { calculateLoginDayUpdate } from "../../Badge-Addon_BP/scripts/login-state-v4.js";
-import { getLastLoginDate,getLoginStreak,getTotalLoginDays,loadStatsState,setLoginDayState,unloadStatsState } from "../../Badge-Addon_BP/scripts/stats-state-v4.js";
+import { getLastLoginDate,getLoginStreak,getTotalLoginDays,loadStatsState,setLoginDayState,unloadStatsState,validateStatsRecord } from "../../Badge-Addon_BP/scripts/stats-state-v4.js";
 import { applyViolationAdjustment,getViolationPoints,getViolationRecord,getViolationRecordCount,getViolationRecords,getViolationState,loadViolationState,unloadViolationState,updateViolationDecay,validateViolationPage,validateViolationSummary } from "../../Badge-Addon_BP/scripts/violation-state-v4.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
@@ -1155,4 +1155,26 @@ test("violation decay computes against the latest serialized last-add timestamp"
     assert.equal(getViolationRecordCount(player),2);
     assert.equal((await getViolationRecord(player,2)).record.delta,-1);
     await unloadViolationState(player.id);
+});
+
+test("stats record validator accepts migrated gameplay counters and category JSON",() => {
+    assert.equal(validateStatsRecord({
+        "badge:playtime_seconds": 100,
+        "badge:move_distance": 12.5,
+        "badge:placed_blocks": 3,
+        "badge:broken_blocks": 4,
+        "badge:block_category_counts": JSON.stringify({
+            placed: { wood: 1,stone: 2 },
+            broken: { ore: 3,other: 4 }
+        })
+    }),true);
+});
+
+test("stats record validator rejects malformed gameplay counters and category JSON",() => {
+    assert.equal(validateStatsRecord({ "badge:playtime_seconds": -1 }),false);
+    assert.equal(validateStatsRecord({ "badge:move_distance": "12" }),false);
+    assert.equal(validateStatsRecord({ "badge:placed_blocks": Infinity }),false);
+    assert.equal(validateStatsRecord({ "badge:block_category_counts": "{broken json" }),false);
+    assert.equal(validateStatsRecord({ "badge:block_category_counts": JSON.stringify({ placed: { unknown: 1 } }) }),false);
+    assert.equal(validateStatsRecord({ "badge:block_category_counts": JSON.stringify({ other: { wood: 1 } }) }),false);
 });
