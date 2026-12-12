@@ -28,7 +28,7 @@ import {
 
 import { BADGES, BADGE_RARITIES } from "./badges.js";
 import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
-import { addBadgeOwnership,getBadgeRecord,getOwnedBadgeIds,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
+import { addBadgeOwnership,loadBadgeState,ownsBadge,removeBadgeOwnership,unloadBadgeState } from "./badge-state-v4.js";
 
 const VERSION = "v3.0.0";
 
@@ -326,7 +326,7 @@ function getLinkedDiscordUsername(player) {
     return null;
 }
 
-function unlinkDiscord(player, { notifyPlayer = true } = {}) {
+async function unlinkDiscord(player,{ notifyPlayer = true } = {}) {
     const hadBadge = ownsBadge(player, "discord");
     const hadLinked = player.getDynamicProperty(DISCORD_LINKED_PROPERTY) === true;
     const hadUsername = typeof player.getDynamicProperty(DISCORD_USERNAME_PROPERTY) === "string"
@@ -337,7 +337,8 @@ function unlinkDiscord(player, { notifyPlayer = true } = {}) {
     }
 
     if (hadBadge) {
-        player.removeTag(tagFor("discord"));
+        const ownership = await removeBadgeOwnership(player,"discord");
+        if (ownership.status !== "ok") return false;
     }
 
     player.setDynamicProperty(DISCORD_LINKED_PROPERTY, false);
@@ -635,7 +636,7 @@ function playBadgeSound(player, badgeId) {
     }
 }
 
-function syncOperatorBadge(player) {
+async function syncOperatorBadge(player) {
     try {
         const isOperator =
             player.playerPermissionLevel === PlayerPermissionLevel.Operator;
@@ -645,18 +646,18 @@ function syncOperatorBadge(player) {
 
         if (isOperator) {
             if (ownsBadge(player, FORMER_OP_BADGE_ID)) {
-                player.removeTag(tagFor(FORMER_OP_BADGE_ID));
+                await removeBadgeOwnership(player,FORMER_OP_BADGE_ID);
             }
 
-            awardBadge(player, CURRENT_OP_BADGE_ID, true);
+            await awardBadge(player,CURRENT_OP_BADGE_ID,true);
             player.setDynamicProperty(WAS_OPERATOR_PROPERTY, true);
 
         } else if (wasOperator) {
             if (ownsBadge(player, CURRENT_OP_BADGE_ID)) {
-                player.removeTag(tagFor(CURRENT_OP_BADGE_ID));
+                await removeBadgeOwnership(player,CURRENT_OP_BADGE_ID);
             }
 
-            awardBadge(player, FORMER_OP_BADGE_ID, true);
+            await awardBadge(player,FORMER_OP_BADGE_ID,true);
             player.setDynamicProperty(WAS_OPERATOR_PROPERTY, false);
         }
     } catch (error) {
@@ -1059,7 +1060,7 @@ async function initializePlayer(player,isJoining = false) {
     if (BETA_PLAYER_IDS.includes(player.id)) {
         awardBadge(player,"beta",true);
     }
-    syncOperatorBadge(player);
+    await syncOperatorBadge(player);
     if (isJoining) {
         updateLoginStreak(player);
         checkChristmasLogin(player);
@@ -1124,7 +1125,7 @@ async function showDiscordUnlinkConfirmForm(player) {
             return showIssuedDiscordVerifyCodeForm(player, linkedUser);
         }
         if (res.selection === 1) {
-            unlinkDiscord(player, { notifyPlayer: true });
+            await unlinkDiscord(player,{ notifyPlayer: true });
             return showMainMenu(player);
         }
         return showMainMenu(player);
@@ -1979,7 +1980,7 @@ async function showDiscordUnlinkPlayerList(admin) {
     const target = players[res.selection];
     if (!target) return showAdminMenu(admin);
 
-    const removed = unlinkDiscord(target, { notifyPlayer: true });
+    const removed = await unlinkDiscord(target,{ notifyPlayer: true });
     if (removed) {
         admin.sendMessage(`§a${target.name} のDiscord連携を解除しました。`);
     } else {
