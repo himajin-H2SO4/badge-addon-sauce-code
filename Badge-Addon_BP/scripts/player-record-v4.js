@@ -225,10 +225,12 @@ function validatePlayerRecordV4(record) {
         if (!/^\\d+$/.test(id) || typeof value !== "string") return false;
         if (validateProperty("server:violation_record_" + id,value).status !== "ok") return false;
     }
+    const violationIndexes = Object.keys(violations.records).map(Number).sort((a,b) => a - b);
     if (violations.recordCountLegacy !== undefined) {
         if (!Number.isInteger(violations.recordCountLegacy) || violations.recordCountLegacy < 0) return false;
-        if (Object.keys(violations.records).length !== violations.recordCountLegacy) return false;
-    } else if (Object.keys(violations.records).length > 0) {
+        if (violationIndexes.length !== violations.recordCountLegacy) return false;
+        if (violationIndexes.some((index,position) => index !== position + 1)) return false;
+    } else if (violationIndexes.length > 0) {
         return false;
     }
     if (violations.recordPageCount !== undefined && violations.recordPageCount !== null && (!Number.isInteger(violations.recordPageCount) || violations.recordPageCount < 0)) return false;
