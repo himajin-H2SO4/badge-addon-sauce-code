@@ -2216,15 +2216,27 @@ async function showProfileList(viewer) {
         player
     }));
 
+    const offlineRecords = new Map();
+    for (const record of getPlayerRegistry()) {
+        if (onlineIds.has(record.playerId)) continue;
+        offlineRecords.set(record.playerId,{
+            id:record.playerId,
+            name:record.playerName,
+            online:false,
+            firstJoin:typeof record.firstJoin === "number" ? record.firstJoin : Number.MAX_SAFE_INTEGER
+        });
+    }
     for (const metadata of getPlayerSnapshotMetadata()) {
         if (onlineIds.has(metadata.playerId)) continue;
-        entries.push({
+        const existing = offlineRecords.get(metadata.playerId);
+        offlineRecords.set(metadata.playerId,{
             id:metadata.playerId,
             name:metadata.playerName,
             online:false,
-            firstJoin:typeof metadata.firstJoin === "number" ? metadata.firstJoin : Number.MAX_SAFE_INTEGER
+            firstJoin:typeof metadata.firstJoin === "number" ? metadata.firstJoin : existing?.firstJoin ?? Number.MAX_SAFE_INTEGER
         });
     }
+    entries.push(...offlineRecords.values());
 
     entries.sort((a,b) => a.firstJoin - b.firstJoin || a.name.localeCompare(b.name));
     const form = new ActionFormData()
