@@ -461,8 +461,8 @@ function createManualBackup(admin) {
         if (toUtf8Bytes(playersText).length > SNAPSHOT_CHUNK_BYTES) throw new Error("バックアップ対象一覧が上限を超えました。");
         const playersId = `${MANUAL_BACKUP_PREFIX}${backupId}:players`;
         world.setDynamicProperty(playersId,playersText);
-        if (world.getDynamicProperty(playersId) !== playersText) throw new Error("対象プレイヤー一覧の保存検証に失敗しました。");
         writtenIds.push(playersId);
+        if (world.getDynamicProperty(playersId) !== playersText) throw new Error("対象プレイヤー一覧の保存検証に失敗しました。");
 
         const metadata = {
             version:1,
@@ -475,8 +475,8 @@ function createManualBackup(admin) {
         const metaId = `${MANUAL_BACKUP_PREFIX}${backupId}:meta`;
         const metadataText = JSON.stringify(metadata);
         world.setDynamicProperty(metaId,metadataText);
-        if (world.getDynamicProperty(metaId) !== metadataText) throw new Error("バックアップ管理情報の保存検証に失敗しました。");
         writtenIds.push(metaId);
+        if (world.getDynamicProperty(metaId) !== metadataText) throw new Error("バックアップ管理情報の保存検証に失敗しました。");
 
         const index = [...getManualBackupIndex(),metadata];
         const retained = index.slice(-MAX_MANUAL_BACKUPS);
