@@ -609,3 +609,15 @@ test("Luminote integration state rejects malformed legacy setting records",async
     assert.equal(loaded.status,"error");
     assert.equal(getLuminoteVolume(player),50);
 });
+
+test("integration adapter upgrades existing v4 records from preserved legacy Luminote tags",async() => {
+    const player = new MockPlayer();
+    await writePlayerRecord(player,"integrations",{
+        legacyTags: ["luminote_installed","luminote_music_off","luminote_volume_70"]
+    });
+    const loaded = await loadIntegrationState(player);
+    assert.equal(loaded.status,"ok");
+    assert.equal(getLuminoteMusicOff(player),true);
+    assert.equal(getLuminoteVolume(player),70);
+    assert.deepEqual(readPlayerRecord(player,"integrations").value.luminote,{ musicOff: true,volume: 70 });
+});
