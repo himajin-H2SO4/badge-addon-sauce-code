@@ -35,13 +35,13 @@ check((badges.match(/permanent: false/g) ?? []).length === 10,"Expected ten non-
 const extractFunction = name => {
     const start = main.indexOf(`function ${name}(`);
     if (start < 0) throw new Error(`Missing function: ${name}`);
-    const end = main.indexOf("\\n}",start);
+    const end = main.indexOf("\n}",start);
     if (end < 0) throw new Error(`Unclosed function: ${name}`);
     return main.slice(start,end + 2);
 };
 
 try {
-    const helperSource = ["toUtf8Bytes","sha256Bytes","bytesToHex","splitUtf8String"].map(extractFunction).join("\\n");
+    const helperSource = ["toUtf8Bytes","sha256Bytes","bytesToHex","splitUtf8String"].map(extractFunction).join("\n");
     const helpers = new Function(`${helperSource}; return {toUtf8Bytes,sha256Bytes,bytesToHex,splitUtf8String};`)();
     const abcHash = helpers.bytesToHex(helpers.sha256Bytes(helpers.toUtf8Bytes("abc")));
     check(abcHash === "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","SHA-256 implementation failed the known abc vector.");
