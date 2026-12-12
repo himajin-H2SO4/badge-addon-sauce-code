@@ -141,15 +141,23 @@ function validatePlayerRecordV4(record) {
     const groups = ["stats","badges","progress","profile","integrations","violations","legacy"];
     if (groups.some(group => !isObject(record.records[group]))) return false;
     const badges = record.records.badges;
-    if (!Array.isArray(badges.ownedIds) || !Array.isArray(badges.rankTags)) return false;
+    if (!validateStringArray(badges.ownedIds) || new Set(badges.ownedIds).size !== badges.ownedIds.length) return false;
+    if (!validateStringArray(badges.rankTags) || new Set(badges.rankTags).size !== badges.rankTags.length) return false;
     if (!isObject(badges.legacyMetadata)) return false;
-    if (badges.displayOrderLegacy !== null && !Array.isArray(badges.displayOrderLegacy)) return false;
+    if (badges.displayOrderLegacy !== null && !validateStringArray(badges.displayOrderLegacy)) return false;
+    const integrations = record.records.integrations;
+    if (!validateStringArray(integrations.legacyTags)) return false;
     const violations = record.records.violations;
     if (!isObject(violations.records)) return false;
-    const legacy = record.records.legacy;
-    for (const key of ["underscoreTags","unknownBadgeTags","permissionTags","unclassifiedTags","warnings"]) {
-        if (!Array.isArray(legacy[key])) return false;
+    for (const [id,value] of Object.entries(violations.records)) {
+        if (!/^\\d+$/.test(id) || typeof value !== "string") return false;
     }
+    if (violations.recordCountLegacy !== undefined && (!Number.isInteger(violations.recordCountLegacy) || violations.recordCountLegacy < 0)) return false;
+    const legacy = record.records.legacy;
+    for (const key of ["underscoreTags","unknownBadgeTags","permissionTags","unclassifiedTags"]) {
+        if (!validateStringArray(legacy[key])) return false;
+    }
+    if (!Array.isArray(legacy.warnings)) return false;
     if (!isObject(legacy.unclassifiedProperties)) return false;
     return true;
 }
