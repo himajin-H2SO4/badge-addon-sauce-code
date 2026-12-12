@@ -27,3 +27,14 @@ jobs:
         run: |
           node -e "JSON.parse(require('fs').readFileSync('Badge-Addon_BP/manifest.json','utf8'))"
           node -e "JSON.parse(require('fs').readFileSync('Badge-Addon_RP/manifest.json','utf8'))"
+      - name: Package mcaddon
+        run: |
+          mkdir -p dist
+          zip -r dist/Badge-Addon-v4.0.0-beta.1.mcaddon Badge-Addon_BP Badge-Addon_RP
+      - name: Upload beta package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Badge-Addon-v4.0.0-beta.1
+          path: dist/Badge-Addon-v4.0.0-beta.1.mcaddon
+          if-no-files-found: error
+          retention-days: 14
