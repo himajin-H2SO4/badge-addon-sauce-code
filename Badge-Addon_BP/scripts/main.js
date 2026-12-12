@@ -34,6 +34,7 @@ import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgre
 import { getLastLoginDate,getLoginStreak,getTotalLoginDays,loadStatsState,setLoginDayState,unloadStatsState } from "./stats-state-v4.js";
 import { applyViolationAdjustment,getViolationPoints,getViolationRecord,getViolationRecordCount,getViolationRecords,getViolationState,loadViolationState,unloadViolationState,updateViolationDecay } from "./violation-state-v4.js";
 import { calculateLoginDayUpdate } from "./login-state-v4.js";
+import { buildCompetitionRanking } from "./ranking-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
@@ -1668,13 +1669,15 @@ async function showRanking(player) {
     const result = await menu.show(player);
     if (result.canceled || result.selection === categories.length) return showMainMenu(player);
     const category = categories[result.selection];
-    const rows = online.map(target=>({name:target.name,value:category.get ? category.get(target) : getNumberProperty(target,category.property)})).sort((a,b)=>b.value-a.value || a.name.localeCompare(b.name,"ja"));
-    const topRows = rows.slice(0,15);
-    const cutoffValue = topRows.length >= 15 ? topRows[14].value : null;
-    const visibleRows = cutoffValue === null ? topRows : rows.filter((row,index)=>index < 15 || row.value === cutoffValue);
-    const lines = visibleRows.map(row=>((rows.findIndex(entry=>entry === row)+1) + "位 " + row.name + " : " + category.format(row.value)));
-    const ownIndex = rows.findIndex(row=>row.name === player.name);
-    if (ownIndex >= 15) lines.push("", "あなたは15位圏外です。", "基準スコア: " + category.format(rows[ownIndex].value));
+    const ranking = buildCompetitionRanking(online.map(target=>({name:target.name,value:category.get ? category.get(target) : getNumberProperty(target,category.property)})),15);
+    if (ranking.status !== "ok") {
+        player.sendMessage("§cランキングのデータを確認できませんでした。");
+        return showRanking(player);
+    }
+    const rows = ranking.rows;
+    const lines = ranking.visibleRows.map(row=>(row.rank + "位 " + row.name + " : " + category.format(row.value)));
+    const ownRow = rows.find(row=>row.name === player.name);
+    if (ownRow && ownRow.rank > 15) lines.push("", "あなたは15位圏外です。", "基準スコア: " + category.format(ownRow.value));
     const detail = new ActionFormData().title(category.label).body(lines.length ? lines.join("\n") : "対象プレイヤーがいません。").button("§0戻る");
     await detail.show(player);
     return showRanking(player);
