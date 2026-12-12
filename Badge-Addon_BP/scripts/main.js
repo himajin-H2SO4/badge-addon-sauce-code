@@ -1757,9 +1757,13 @@ async function showRankSettings(player,message = "") {
     const state = getRankState(player);
     if (!state) return showDisplaySettingsMenu(player);
     const displayed = getDisplayedRank(player);
+    const selected = state.selectedLocked ?? state.selectedNormal;
+    const currentRankText = state.displayEnabled
+        ? (displayed ? formatRankTag(displayed) : "なし")
+        : (selected ? "非表示（選択中: " + formatRankTag(selected) + "）" : "非表示");
     const body = [
         "ランク表示: " + (state.displayEnabled ? "ON" : "OFF"),
-        "現在の表示ランク: " + (displayed ? formatRankTag(displayed) : "なし"),
+        "現在の表示ランク: " + currentRankText,
         "",
         message
     ].filter(Boolean).join("\n");
@@ -1969,7 +1973,7 @@ async function showBadgeDisplaySettings(player) {
     form.button("§0戻る");
 
     const res = await form.show(player);
-    if (res.canceled) return;
+    if (res.canceled) return showDisplaySettingsMenu(player);
 
     if (res.selection < owned.length) {
         const id = owned[res.selection].id;
@@ -1996,7 +2000,7 @@ async function showBadgeDisplaySettings(player) {
         return showReorderMenu(player);
     }
 
-    return showBadgeMenu(player);
+    return showDisplaySettingsMenu(player);
 }
 
 async function showReorderMenu(player) {
