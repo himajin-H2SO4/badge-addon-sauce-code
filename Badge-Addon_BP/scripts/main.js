@@ -646,7 +646,13 @@ function restoreManualBackup(admin,backupId) {
 
     for (const plan of onlinePlans) {
         const player = onlinePlayers.get(plan.playerId);
-        if (!restorePlayerSnapshot(player,plan.snapshot)) {
+        let restoredSuccessfully = false;
+        try {
+            restoredSuccessfully = restorePlayerSnapshot(player,plan.snapshot);
+        } catch (error) {
+            console.warn(`[Badge] online restore failed for ${plan.playerId}: ${error}`);
+        }
+        if (!restoredSuccessfully) {
             const rollbackFailed = rollbackRestoredPlayers();
             appendSystemLog("backup_restore_failed",`バックアップ ${backupId} の復元に失敗。ロールバック失敗 ${rollbackFailed}人`,admin.name);
             return {success:false,reason:"restore",restored:0,queued:0,failed:1 + rollbackFailed};
@@ -658,8 +664,8 @@ function restoreManualBackup(admin,backupId) {
         const key = `${PENDING_RESTORE_PREFIX}${plan.playerId}`;
         try {
             world.setDynamicProperty(key,backupId);
-            if (world.getDynamicProperty(key) !== backupId) throw new Error("復元予約の検証に失敗しました。");
             queuedIds.push(plan.playerId);
+            if (world.getDynamicProperty(key) !== backupId) throw new Error("復元予約の検証に失敗しました。");
         } catch {
             const rollbackFailed = rollbackRestoredPlayers();
             appendSystemLog("backup_restore_failed",`バックアップ ${backupId} の復元予約に失敗。ロールバック失敗 ${rollbackFailed}人`,admin.name);
