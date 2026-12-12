@@ -253,3 +253,13 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Earlier integration records without typed Discord state are upgraded from the preserved `badge:discord_linked_v1` and `badge:discord_username_v1` fields. Invalid legacy types are rejected without replacing the source record.
 - GitHub Actions run #98 for commit `6540fff3ec6e5fc33f9eec12e82dfe0fa92e1ce5` succeeded: all BP script syntax checks passed; Node regression tests reported 33 passed, 0 failed.
 - Bedrock/Realms execution and actual Discord external verification remain untested.
+
+### Progress record runtime adapter
+
+- Added `progress-state-v4.js` and connected bread collection arrays, unhealthy-bread/Christmas collection progress, snowman count, approved bug reports, idea adoptions, and approved grief reports to the migrated `progress` record.
+- Reads use a per-player cache. Mutations are serialized per player, preserve unknown progress fields, write through the versioned record store, read back, and update cache only after successful verification. Admin count adjustments and progress-driven badge checks now read the record cache.
+- Migration continuity is preserved: before the progress adapter finishes loading, event progress still writes the legacy Dynamic Properties with readback verification. Events arriving during adapter loading wait for that load. The first successful load merges live legacy arrays/counters into the migrated record.
+- A persisted `_v4ProgressAdapter: 1` marker makes reconciliation one-time. This prevents stale legacy counter values from restoring a higher count after a later v4 admin decrement. Invalid legacy values are not overwritten by fallback writes.
+- Main initialization loads progress state before enabling the badge/menu state; player leave releases the cache. A failed progress load keeps the player behind the initialization gate.
+- GitHub Actions run #109 for commit `1a15f2521daf06ded13c9bf0128f0939c1a4102e` succeeded: all BP script syntax checks passed; Node regression tests reported 39 passed, 0 failed.
+- This remains Node.js mock/static verification. Bedrock/Realms behavior, actual event ordering, and storage performance under multiplayer load remain untested.
