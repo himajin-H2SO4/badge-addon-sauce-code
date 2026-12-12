@@ -48,3 +48,14 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - A property listed by `getDynamicPropertyIds()` but unreadable/disappeared during capture now makes the snapshot fail rather than allowing an incomplete snapshot to proceed.
 - Numeric tag patterns for stamp/secret-command progress and violation-record property indices were corrected to match decimal digits.
 - These checks were derived from the actual v3.0.0 write paths. They remain preflight-only and have not been run in Bedrock.
+
+### v3.0.0 property and tag audit refinements
+
+- `badge:management_history_v1` is an array of objects written by two paths: `count_adjustment` records (`kind`, `before`, `delta`, `after`, `reason`, `admin`, `at`) and `badge_revoked` records (`badgeId`, `reason`, `admin`, `at`). Preflight now validates these known shapes.
+- `badge:block_category_counts` is written with `placed` / `broken` groups and category keys `wood`, `ore`, `plant`, `ground`, `stone`, `decor`, `other`. Preflight checks these keys and nonnegative numeric values.
+- Each `server:violation_record_N` JSON record has `id` equal to N, `timestamp`, `action`, `delta`, `description` (max 200 characters), `admin` (max 40 characters), and `relatedId`. Preflight checks the index-to-record identity.
+- `badge_admin` and `Server-Admin` are permission tags, not old badge tags. They are now classified separately and are not included in the `badge_` legacy-tag bucket.
+- `badge:rank_display` is a legacy display string; the source uses it as a fallback display value. It is preserved as a property but is not treated as rank ownership.
+- Discord link state is stored in `badge:discord_linked_v1` and `badge:discord_username_v1`. The v3.0.0 one-time authentication code is formatted as `username:token`; it is derived from the player name, normalized Discord username, configured HMAC secret, and a 10-minute time slot, with current/previous slot acceptance. The code itself is transient and is not a stored player property. Preserve linked state and username; do not migrate an old one-time code as persistent data. Reuse of the exact old verification algorithm is only possible if its original secret and algorithm configuration are retained.
+- The Discord secret in the checked source configuration is a placeholder value. The production world's actual configured secret has not been verified, so cross-version verification compatibility cannot yet be guaranteed.
+- These refinements are static source-derived checks only; no Bedrock runtime test or real-world player snapshot has been run.
