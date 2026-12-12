@@ -156,3 +156,14 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Pages are written before the summary that references them. Interrupted migrations remain in `writing` stage and rebuild pages from untouched legacy source data on retry. Stale pages beyond the current page count are ignored and reused/overwritten on later migrations.
 - Added a fixture test with 130 violation records, expecting three pages and complete reconstruction. Test files are committed; test execution is not confirmed.
 - Legacy rank tags are stored under `rankTagsAtMigration` to make clear they are a migration snapshot only; current rank ownership remains determined by live player tags.
+
+### Main-script integration: internal badge ownership
+
+- The development `main.js` now runs the verified legacy migration before loading the player's badge state. Player activity, menus, rankings, and admin target lists are gated until that state is loaded.
+- Badge ownership reads now use the internal `badges.ownedIds` record through a per-player cache. Acquisitions and condition-based revocations write the internal record; the cache changes only after successful persistence. Repeated pending requests for the same badge/state are deduplicated.
+- Runtime acquisition/revocation no longer adds or removes `badge-` tags. The one-time migration runner is the only code that reads legacy `badge-` possession tags, and it removes only known migrated tags after verified storage.
+- Operator and Discord badge changes use the same internal ownership path. Disconnect cleanup releases the in-memory badge cache; unsaved movement-distance accumulation remains retained for the next join.
+- Migration jobs are globally serialized. The caller yields to the next game tick between player migrations; large violation-history writes yield every 8 pages and page reads every 32 pages. Main activity and target lists skip players whose migration/state load is incomplete.
+- Removed the manual badge-grant admin UI. Admin rank management is now read-only; legacy `badge:rank_display` is preserved as data but is no longer used as rank ownership or displayed as a fallback.
+- Added syntax checking for all BP script files to `npm test`, plus static main-script checks for the internal ownership path and removed admin/tag-based paths.
+- These are source changes only. No Bedrock/Realms runtime test has been performed, and GitHub Actions has not returned a run result; do not treat the addon as runtime-verified.
