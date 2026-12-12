@@ -441,7 +441,7 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/setWasOperator\(player,true\)/);
     assert.doesNotMatch(main,/WAS_OPERATOR_PROPERTY/);
     assert.match(main,/calculateLoginDayUpdate\(/);
-    assert.match(main,/writeTransaction\(player/);
+    assert.match(main,/setLoginDayState\(player,update\)/);
     assert.match(main,/lastObservedJstDate/);
     assert.match(main,/pendingLoginDayPlayers/);
     assert.match(main,/await updateLoginStreak\(player\)/);
