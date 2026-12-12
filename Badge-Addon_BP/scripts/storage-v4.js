@@ -1,4 +1,4 @@
-const playerQueues = new WeakMap();
+const playerQueues = new Map();
 const MAX_DYNAMIC_PROPERTY_STRING_BYTES = 32767;
 
 const isValidId = id => typeof id === "string" && id.length > 0 && id.length <= 128;
@@ -29,11 +29,12 @@ function getUtf8ByteLength(value) {
 }
 
 function enqueue(player,task) {
-    const previous = playerQueues.get(player) ?? Promise.resolve();
+    const key = typeof player?.id === "string" && player.id.length > 0 ? player.id : player;
+    const previous = playerQueues.get(key) ?? Promise.resolve();
     const current = previous.catch(() => undefined).then(task);
-    playerQueues.set(player,current);
+    playerQueues.set(key,current);
     return current.finally(() => {
-        if (playerQueues.get(player) === current) playerQueues.delete(player);
+        if (playerQueues.get(key) === current) playerQueues.delete(key);
     });
 }
 
