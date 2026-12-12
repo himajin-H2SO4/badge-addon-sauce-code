@@ -220,7 +220,7 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 
 ### Latest automated regression run
 
-- The GitHub Actions workflow `Badge Add-on v4 development tests` completed successfully for commit `78cda0bda74edbec96b5abb87ac1254abad97eef` (run #79, run ID `48951916107`). The `node-regression-tests` job and its regression-test step both report success.
+- The GitHub Actions workflow `Badge Add-on v4 development tests` completed successfully for commit `78cda0bda74edbec96b5abb87ac1254abad97eef` (run #79, run ID `48951916107`). The `node-regression-tests` job and its regression-test step both report success; the log confirms 24 tests passed and 0 failed.
 - This confirms the configured Node.js regression suite and source checks passed for that commit. It does not establish Bedrock Script API runtime behavior, world persistence, Realm behavior, or multiplayer performance; those remain untested.
 - An unused draft `storage-schema-v4.js` was removed because its proposed record shape did not match the active migration/player-record format and it was not imported by runtime code. `player-record-v4.js` remains the current migration record validator.
 - The migration record store currently snapshots all legacy domains, while the runtime canonical switch is limited to badge ownership and rank selection. Stats, progress, profile visibility, Discord/Luminote integration, and violation operations still use their legacy Dynamic Properties/tags; adapters for those domains remain future implementation work.
