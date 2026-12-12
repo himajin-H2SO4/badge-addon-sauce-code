@@ -30,6 +30,7 @@ import { addBadgeOwnership,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBad
 import { formatRankTag,getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "./rank-state-v4.js";
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "./profile-state-v4.js";
 import { DEFAULT_LUMINOTE_VOLUME,getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
+import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "./progress-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
@@ -917,13 +918,18 @@ function checkChristmasPresent(player) {
     if (isXmasPeriod()) awardBadge(player, "xmas-present");
 }
 
-function registerChristmasBread(player, itemStack) {
+async function registerChristmasBread(player,itemStack) {
     if (!itemStack || !/^xmas:xmas_(0[1-9]|10)$/.test(itemStack.typeId)) return;
     if (!isXmasPeriod()) return;
-    const breads = getStringArrayProperty(player, XMAS_BREAD_PROPERTY);
-    if (!breads.includes(itemStack.typeId)) breads.push(itemStack.typeId);
-    setStringArrayProperty(player, XMAS_BREAD_PROPERTY, breads);
-    if (breads.length >= XMAS_BREAD_COUNT) awardBadge(player, "xmas-bread");
+    const saved = await updateProgressArray(player,XMAS_BREAD_PROPERTY,breads => {
+        if (!breads.includes(itemStack.typeId)) breads.push(itemStack.typeId);
+        return breads;
+    });
+    if (saved.status !== "ok") {
+        console.warn(`[Badge] Christmas bread progress save failed for ${player.name}: ${saved.reason}`);
+        return;
+    }
+    if (saved.value.length >= XMAS_BREAD_COUNT) await awardBadge(player,"xmas-bread");
 }
 
 
@@ -967,14 +973,17 @@ function checkSantaEquipment(player) {
     }
 }
 
-function registerSnowGolemSummon(player) {
+async function registerSnowGolemSummon(player) {
     if (!isXmasPeriod()) return;
-    const count = getNumberProperty(player, XMAS_SNOWMAN_PROPERTY) + 1;
-    player.setDynamicProperty(XMAS_SNOWMAN_PROPERTY, count);
-    if (count >= 5) awardBadge(player, "xmas-snowman");
+    const saved = await incrementProgressNumber(player,XMAS_SNOWMAN_PROPERTY);
+    if (saved.status !== "ok") {
+        console.warn(`[Badge] snowman progress save failed for ${player.name}: ${saved.reason}`);
+        return;
+    }
+    if (saved.after >= 5) await awardBadge(player,"xmas-snowman");
 }
 
-function registerBread(player, itemStack) {
+async function registerBread(player,itemStack) {
     if (!itemStack) return;
 
     const match = /^neta:pan_(\d{3})$/.exec(itemStack.typeId);
@@ -983,54 +992,55 @@ function registerBread(player, itemStack) {
     const number = Number(match[1]);
     if (number < 1 || number > BREAD_MAX_ID) return;
 
-    const breads = getStringArrayProperty(player, BREAD_PROPERTY);
-
-    if (breads.includes(itemStack.typeId)) return;
-
-    breads.push(itemStack.typeId);
-
-    setStringArrayProperty(player, BREAD_PROPERTY, breads);
-
-    if (breads.length >= BREAD_TARGET_COUNT) {
-        awardBadge(player, "bread-master");
+    const saved = await updateProgressArray(player,BREAD_PROPERTY,breads => {
+        if (!breads.includes(itemStack.typeId)) breads.push(itemStack.typeId);
+        return breads;
+    });
+    if (saved.status !== "ok") {
+        console.warn(`[Badge] bread progress save failed for ${player.name}: ${saved.reason}`);
+        return;
     }
+    if (saved.value.length >= BREAD_TARGET_COUNT) await awardBadge(player,"bread-master");
 }
 
 function checkCountTierBadges(player,kind) {
     const property = kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY;
     const tiers = kind === "idea" ? IDEA_BADGE_TIERS : GRIEF_BADGE_TIERS;
-    const count = getNumberProperty(player,property);
+    const count = getProgressNumber(player,property);
     for (const tier of tiers) if (count >= tier.threshold) awardBadge(player,tier.id,true);
 }
 
 function syncCountTierBadges(player,kind) {
     const tiers = kind === "idea" ? IDEA_BADGE_TIERS : GRIEF_BADGE_TIERS;
-    const count = getNumberProperty(player,kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY);
+    const count = getProgressNumber(player,kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY);
     for (const tier of tiers) {
         if (count >= tier.threshold) awardBadge(player,tier.id,true);
     }
 }
 
-function updateIdeaAdoptionCount(player) {
-    const count = getNumberProperty(player,IDEA_ADOPTION_PROPERTY)+1;
-    player.setDynamicProperty(IDEA_ADOPTION_PROPERTY,count);
-    checkCountTierBadges(player,"idea");
+async function updateIdeaAdoptionCount(player) {
+    const saved = await incrementProgressNumber(player,IDEA_ADOPTION_PROPERTY);
+    if (saved.status === "ok") checkCountTierBadges(player,"idea");
+    return saved;
 }
 
-function updateApprovedGriefReportCount(player) {
-    const count = getNumberProperty(player,APPROVED_GRIEF_REPORT_PROPERTY)+1;
-    player.setDynamicProperty(APPROVED_GRIEF_REPORT_PROPERTY,count);
-    checkCountTierBadges(player,"report");
+async function updateApprovedGriefReportCount(player) {
+    const saved = await incrementProgressNumber(player,APPROVED_GRIEF_REPORT_PROPERTY);
+    if (saved.status === "ok") checkCountTierBadges(player,"report");
+    return saved;
 }
 
-function registerUnhealthyBread(player,itemStack) {
+async function registerUnhealthyBread(player,itemStack) {
     if (!itemStack || ownsBadge(player,"unhealthy") || !UNHEALTHY_BREAD_IDS.has(itemStack.typeId)) return;
-    const breads = getStringArrayProperty(player,UNHEALTHY_BREAD_PROPERTY);
-    if (!breads.includes(itemStack.typeId)) {
-        breads.push(itemStack.typeId);
-        setStringArrayProperty(player,UNHEALTHY_BREAD_PROPERTY,breads);
+    const saved = await updateProgressArray(player,UNHEALTHY_BREAD_PROPERTY,breads => {
+        if (!breads.includes(itemStack.typeId)) breads.push(itemStack.typeId);
+        return breads;
+    });
+    if (saved.status !== "ok") {
+        console.warn(`[Badge] unhealthy bread progress save failed for ${player.name}: ${saved.reason}`);
+        return;
     }
-    if ([...UNHEALTHY_BREAD_IDS].every(id => breads.includes(id))) awardBadge(player,"unhealthy",true);
+    if ([...UNHEALTHY_BREAD_IDS].every(id => saved.value.includes(id))) await awardBadge(player,"unhealthy",true);
 }
 
 function checkPlayerHeadBadge(player) {
@@ -1043,26 +1053,23 @@ function checkPlayerHeadBadge(player) {
     }
 }
 
-function applyCountAdjustment(admin,target,kind,delta,reason) {
+async function applyCountAdjustment(admin,target,kind,delta,reason) {
     const property = kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY;
-    const before = getNumberProperty(target,property);
-    const after = before + delta;
-    if (after < 0) return false;
-    target.setDynamicProperty(property,after);
+    const saved = await adjustProgressNumber(target,property,delta);
+    if (saved.status !== "ok") return false;
     syncCountTierBadges(target,kind);
-    appendBadgeManagementHistory(target,{type:"count_adjustment",kind,before,delta,after,reason,admin:admin.name,at:Date.now()});
+    appendBadgeManagementHistory(target,{type:"count_adjustment",kind,before:saved.before,delta,after:saved.after,reason,admin:admin.name,at:Date.now()});
     return true;
 }
 
-function updateBugReportCount(player) {
-    const count =
-        getNumberProperty(player, BUG_REPORT_PROPERTY) + 1;
-
-    player.setDynamicProperty(BUG_REPORT_PROPERTY, count);
-
-    if (count >= 1) awardBadge(player, "bug-1");
-    if (count >= 3) awardBadge(player, "bug-2");
-    if (count >= 5) awardBadge(player, "bug-3");
+async function updateBugReportCount(player) {
+    const saved = await incrementProgressNumber(player,BUG_REPORT_PROPERTY);
+    if (saved.status !== "ok") return saved;
+    const count = saved.after;
+    if (count >= 1) await awardBadge(player,"bug-1");
+    if (count >= 3) await awardBadge(player,"bug-2");
+    if (count >= 5) await awardBadge(player,"bug-3");
+    return saved;
 }
 
 function checkCollectionBadges(player) {
@@ -1087,24 +1094,24 @@ function checkPlaytimeBadges(player) {
 }
 
 function checkBreadCollectionBadge(player) {
-    if (getStringArrayProperty(player,BREAD_PROPERTY).length >= BREAD_TARGET_COUNT) awardBadge(player,"bread-master");
+    if (getProgressArray(player,BREAD_PROPERTY).length >= BREAD_TARGET_COUNT) awardBadge(player,"bread-master");
 }
 
 function checkUnhealthyBreadCollectionBadge(player) {
-    const breads = getStringArrayProperty(player,UNHEALTHY_BREAD_PROPERTY);
+    const breads = getProgressArray(player,UNHEALTHY_BREAD_PROPERTY);
     if ([...UNHEALTHY_BREAD_IDS].every(id => breads.includes(id))) awardBadge(player,"unhealthy",true);
 }
 
 function checkChristmasBreadCollectionBadge(player) {
-    if (getStringArrayProperty(player,XMAS_BREAD_PROPERTY).length >= XMAS_BREAD_COUNT) awardBadge(player,"xmas-bread");
+    if (getProgressArray(player,XMAS_BREAD_PROPERTY).length >= XMAS_BREAD_COUNT) awardBadge(player,"xmas-bread");
 }
 
 function checkChristmasSnowmanBadge(player) {
-    if (getNumberProperty(player,XMAS_SNOWMAN_PROPERTY) >= 5) awardBadge(player,"xmas-snowman");
+    if (getProgressNumber(player,XMAS_SNOWMAN_PROPERTY) >= 5) awardBadge(player,"xmas-snowman");
 }
 
 function checkBugReportBadges(player) {
-    const count = getNumberProperty(player,BUG_REPORT_PROPERTY);
+    const count = getProgressNumber(player,BUG_REPORT_PROPERTY);
     if (count >= 1) awardBadge(player,"bug-1");
     if (count >= 3) awardBadge(player,"bug-2");
     if (count >= 5) awardBadge(player,"bug-3");
@@ -1154,6 +1161,15 @@ async function initializePlayer(player,isJoining = false) {
         console.warn(`[Badge] integration state load failed for ${player.name}: ${integrationLoaded.reason}`);
         try {
             player.sendMessage("§c連携設定を読み込めませんでした。管理者に連絡してください。");
+        } catch {
+        }
+        return false;
+    }
+    const progressLoaded = await loadProgressState(player);
+    if (progressLoaded.status !== "ok") {
+        console.warn(`[Badge] progress state load failed for ${player.name}: ${progressLoaded.reason}`);
+        try {
+            player.sendMessage("§c進捗データを読み込めませんでした。管理者に連絡してください。");
         } catch {
         }
         return false;
@@ -2205,7 +2221,7 @@ async function showManualCountPlayerList(admin,kind) {
     const players = world.getAllPlayers().filter(isBadgeStateLoaded);
     const title = kind === "idea" ? "バッジ考案採用数" : "荒らし通報認証数";
     const form = new ActionFormData().title(title).body("管理するプレイヤーを選択してください。");
-    for (const target of players) form.button(`§0${target.name} (${getNumberProperty(target,kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY)})`);
+    for (const target of players) form.button(`§0${target.name} (${getProgressNumber(target,kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY)})`);
     form.button("§0戻る");
     const res = await form.show(admin);
     if (res.canceled || res.selection === players.length) return showAdminMenu(admin);
@@ -2217,7 +2233,7 @@ async function showManualCountPlayerList(admin,kind) {
 async function showCountManagementMenu(admin,target,kind) {
     const property = kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY;
     const title = kind === "idea" ? "バッジ考案採用数" : "荒らし通報認証数";
-    const count = getNumberProperty(target,property);
+    const count = getProgressNumber(target,property);
     const form = new ActionFormData().title(title).body(`${target.name}\n現在の数値: ${count}`).button("§0数値を増減する").button("§0修正履歴を見る").button("§0戻る");
     const res = await form.show(admin);
     if (res.canceled || res.selection === 2) return showAdminMenu(admin);
@@ -2237,13 +2253,13 @@ async function showCountAdjustmentForm(admin,target,kind) {
         return showCountManagementMenu(admin,target,kind);
     }
     const delta = Number(rawDelta);
-    if (!applyCountAdjustment(admin,target,kind,delta,reason)) {
+    if (!(await applyCountAdjustment(admin,target,kind,delta,reason))) {
         admin.sendMessage("§c数値が0未満になるため修正できません。");
         return showCountManagementMenu(admin,target,kind);
     }
     const property = kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY;
-    admin.sendMessage(`§a${target.name} の数値を ${getNumberProperty(target,property)} に変更しました。`);
-    target.sendMessage(`§e実績数が管理者によって修正されました。現在の数値: ${getNumberProperty(target,property)}`);
+    admin.sendMessage(`§a${target.name} の数値を ${getProgressNumber(target,property)} に変更しました。`);
+    target.sendMessage(`§e実績数が管理者によって修正されました。現在の数値: ${getProgressNumber(target,property)}`);
     return showCountManagementMenu(admin,target,kind);
 }
 
@@ -2282,7 +2298,11 @@ async function showBugReportPlayerList(admin) {
     const target = players[res.selection];
     if (!target) return showAdminMenu(admin);
 
-    updateBugReportCount(target);
+    const updated = await updateBugReportCount(target);
+    if (updated.status !== "ok") {
+        admin.sendMessage("§c承認数を保存できませんでした。");
+        return showAdminMenu(admin);
+    }
 
     admin.sendMessage(
         applyJapaneseCounterSpacing(admin,`§a${target.name} のバグ報告承認数を1件追加しました。`)
@@ -2317,6 +2337,7 @@ world.afterEvents.playerLeave.subscribe(event => {
     unloadBadgeState(event.playerId);
     unloadProfileState(event.playerId);
     unloadIntegrationState(event.playerId);
+    unloadProgressState(event.playerId);
 });
 
 system.runInterval(() => {
@@ -2376,7 +2397,7 @@ world.afterEvents.playerPlaceBlock.subscribe(event => {
                     location: event.block.location,
                     maxDistance: 4
                 });
-                if (nearby.length > 0) registerSnowGolemSummon(player);
+                if (nearby.length > 0) registerSnowGolemSummon(player).catch(error => console.warn(`[Badge] snowman progress error: ${error}`));
             } catch (error) {
                 console.warn(`[Badge] snow golem check failed: ${error}`);
             }
@@ -2395,9 +2416,9 @@ world.afterEvents.itemCompleteUse.subscribe(event => {
 
     if (!player || player.typeId !== "minecraft:player") return;
 
-    registerBread(player,event.itemStack);
-    registerChristmasBread(player, event.itemStack);
-    registerUnhealthyBread(player,event.itemStack);
+    registerBread(player,event.itemStack).catch(error => console.warn(`[Badge] bread progress error: ${error}`));
+    registerChristmasBread(player,event.itemStack).catch(error => console.warn(`[Badge] Christmas bread progress error: ${error}`));
+    registerUnhealthyBread(player,event.itemStack).catch(error => console.warn(`[Badge] unhealthy bread progress error: ${error}`));
 });
 
 system.runInterval(() => {
