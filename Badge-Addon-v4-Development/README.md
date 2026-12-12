@@ -385,3 +385,14 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - 同期頻度は100 tickを維持し、毎tick化は行わない。イベント追加など公式APIに変化があれば再評価する。
 - 参照: https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server/worldafterevents?view=minecraft-bedrock-stable
 - 参照: https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server/entity?view=minecraft-bedrock-stable
+
+
+### Playtime persistence batching
+
+- The runtime now accumulates playtime in per-player memory state and persists it after every 60 playtime-update calls, rather than reading and writing the Dynamic Property every second.
+- Each flush writes the accumulated total and immediately reads it back. The in-memory pending amount is cleared only after the readback matches.
+- A failed write/readback keeps all pending seconds and schedules the next attempt at least 10 seconds later. The warning remains deduplicated by player/property.
+- Playtime badge thresholds are evaluated against the last successfully persisted total, so a newly crossed threshold can be awarded up to 60 update calls later.
+- PlayerLeaveAfterEvent exposes only the leaving player's ID and name; WorldBeforeEvents callbacks run in read-only mode. Therefore the after-leave handler cannot write the pending amount. Pending time is retained in memory for that player ID and resumes if they rejoin. If the script/world restarts before a successful flush, pending time can be lost; under normal successful writes this is less than 60 update calls, and repeated save failures can extend that amount.
+- This is a source-level batching change. Realms/Bedrock runtime load and persistence timing have not yet been measured in a live test world.
+- GitHub Actions run #170 for commit 3433de3eb3863a8ec1789de8d6fca8ea403c2895 succeeded: 63 tests passed, 0 failed.
