@@ -152,6 +152,7 @@ function captureLegacyState(player,knownBadgeIds = []) {
             errors.push({ reason: "invalid_property_id" });
             continue;
         }
+        if (id.startsWith("badge:v4:")) continue;
         try {
             const value = player.getDynamicProperty(id);
             if (value === undefined) {
