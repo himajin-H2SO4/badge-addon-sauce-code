@@ -575,7 +575,7 @@ function refreshNameTag(player) {
 }
 
 async function awardBadge(player,id,notify = true) {
-    if (!BADGES.some(b => b.id === id)) return false;
+    if (!isBadgeStateLoaded(player) || !BADGES.some(b => b.id === id)) return false;
     let ownership;
     try {
         ownership = await addBadgeOwnership(player,id);
@@ -588,6 +588,7 @@ async function awardBadge(player,id,notify = true) {
         return false;
     }
     if (!ownership.changed) return false;
+    checkCollectionBadges(player);
     try {
         setBadgeEarnedAt(player,id,Date.now());
     } catch (error) {
@@ -705,7 +706,6 @@ const rankSyncWarnings = new Set();
 
 function updateMovementDistance() {
     for (const player of world.getAllPlayers()) {
-        if (!isBadgeStateLoaded(player)) continue;
         try {
             const location = player.location;
             const dimensionId = player.dimension.id;
@@ -745,7 +745,6 @@ function updateMovementDistance() {
 
 function saveMovementDistances() {
     for (const player of world.getAllPlayers()) {
-        if (!isBadgeStateLoaded(player)) continue;
         const pending = pendingDistances.get(player.id) ?? 0;
         if (pending > 0) {
             const total = getNumberProperty(player, DISTANCE_PROPERTY) + pending;
@@ -756,7 +755,7 @@ function saveMovementDistances() {
             if (total >= 100000) awardBadge(player, "move-4");
             if (total >= 1000000) awardBadge(player, "move-3");
         }
-        checkMovementAndPlacementBadges(player);
+        if (isBadgeStateLoaded(player)) checkMovementAndPlacementBadges(player);
     }
 }
 
@@ -1052,7 +1051,49 @@ function checkCollectionBadges(player) {
     if (count >= 30) awardBadge(player, "collect-3");
 }
 
+function checkPlaytimeBadges(player) {
+    const seconds = getNumberProperty(player,PLAYTIME_PROPERTY);
+    if (seconds >= 5 * 60 * 60) awardBadge(player,"play-1");
+    if (seconds >= 10 * 60 * 60) awardBadge(player,"play-2");
+    if (seconds >= 30 * 60 * 60) awardBadge(player,"play-3");
+    if (seconds >= 50 * 60 * 60) awardBadge(player,"play-4");
+    if (seconds >= 100 * 60 * 60) awardBadge(player,"play-5");
+    if (seconds >= 300 * 60 * 60) awardBadge(player,"play-6");
+    if (seconds >= 500 * 60 * 60) awardBadge(player,"play-7");
+}
+
+function checkBreadCollectionBadge(player) {
+    if (getStringArrayProperty(player,BREAD_PROPERTY).length >= BREAD_TARGET_COUNT) awardBadge(player,"bread-master");
+}
+
+function checkUnhealthyBreadCollectionBadge(player) {
+    const breads = getStringArrayProperty(player,UNHEALTHY_BREAD_PROPERTY);
+    if ([...UNHEALTHY_BREAD_IDS].every(id => breads.includes(id))) awardBadge(player,"unhealthy",true);
+}
+
+function checkChristmasBreadCollectionBadge(player) {
+    if (getStringArrayProperty(player,XMAS_BREAD_PROPERTY).length >= XMAS_BREAD_COUNT) awardBadge(player,"xmas-bread");
+}
+
+function checkChristmasSnowmanBadge(player) {
+    if (getNumberProperty(player,XMAS_SNOWMAN_PROPERTY) >= 5) awardBadge(player,"xmas-snowman");
+}
+
+function checkBugReportBadges(player) {
+    const count = getNumberProperty(player,BUG_REPORT_PROPERTY);
+    if (count >= 1) awardBadge(player,"bug-1");
+    if (count >= 3) awardBadge(player,"bug-2");
+    if (count >= 5) awardBadge(player,"bug-3");
+}
+
 function checkAllBadgeConditions(player) {
+    checkPlaytimeBadges(player);
+    checkMovementAndPlacementBadges(player);
+    checkBreadCollectionBadge(player);
+    checkUnhealthyBreadCollectionBadge(player);
+    checkChristmasBreadCollectionBadge(player);
+    checkChristmasSnowmanBadge(player);
+    checkBugReportBadges(player);
     checkCountTierBadges(player,"idea");
     checkCountTierBadges(player,"report");
     checkStampBadges(player);
@@ -2318,7 +2359,6 @@ world.afterEvents.itemUse.subscribe(event => {
 });
 
 world.afterEvents.playerPlaceBlock.subscribe(event => {
-    if (!isBadgeStateLoaded(event.player)) return;
     updatePlacedBlocks(event.player,event.block?.typeId);
     const typeId = event.block?.typeId;
     if (typeId === "minecraft:carved_pumpkin" || typeId === "minecraft:pumpkin") {
@@ -2340,7 +2380,6 @@ world.afterEvents.playerPlaceBlock.subscribe(event => {
 
 world.afterEvents.playerBreakBlock.subscribe(event => {
     const player = event.player;
-    if (!isBadgeStateLoaded(player)) return;
     const brokenType = event.brokenBlockPermutation?.type?.id ?? event.block?.typeId ?? "minecraft:unknown";
     updateBrokenBlocks(player,brokenType);
 });
@@ -2349,7 +2388,6 @@ world.afterEvents.itemCompleteUse.subscribe(event => {
     const player = event.source;
 
     if (!player || player.typeId !== "minecraft:player") return;
-    if (!isBadgeStateLoaded(player)) return;
 
     registerBread(player,event.itemStack);
     registerChristmasBread(player, event.itemStack);
@@ -2366,9 +2404,9 @@ system.runInterval(() => {
 
 system.runInterval(() => {
     for (const player of world.getAllPlayers()) {
-        if (!isBadgeStateLoaded(player)) continue;
         try {
             updatePlaytime(player);
+            if (!isBadgeStateLoaded(player)) continue;
             checkViolationDecay(player);
             checkChristmasLogin(player);
             checkAllBadgeConditions(player);
