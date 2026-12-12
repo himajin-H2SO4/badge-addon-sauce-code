@@ -18,7 +18,10 @@ function validateIntegrationRecord(record) {
         && Number.isInteger(record.luminote.volume)
         && record.luminote.volume >= 0
         && record.luminote.volume <= 100
-        && record.luminote.volume % 10 === 0;
+        && record.luminote.volume % 10 === 0
+        && isObject(record.discord)
+        && typeof record.discord.linked === "boolean"
+        && typeof record.discord.username === "string";
 }
 
 function getLegacyLuminoteSettings(tags) {
@@ -51,8 +54,24 @@ async function loadIntegrationState(player) {
         return { status: "error",reason: "integration_record_unavailable",detail: result };
     }
     let value = result.value;
-    if (!Object.prototype.hasOwnProperty.call(value,"luminote")) {
-        value = { ...value,luminote: getLegacyLuminoteSettings(value.legacyTags) };
+    const needsLuminoteUpgrade = !Object.prototype.hasOwnProperty.call(value,"luminote");
+    const needsDiscordUpgrade = !Object.prototype.hasOwnProperty.call(value,"discord");
+    if (needsLuminoteUpgrade || needsDiscordUpgrade) {
+        const linked = value["badge:discord_linked_v1"];
+        const username = value["badge:discord_username_v1"];
+        if (linked !== undefined && typeof linked !== "boolean") {
+            integrationStates.delete(player.id);
+            return { status: "error",reason: "integration_record_invalid_legacy_discord_state" };
+        }
+        if (username !== undefined && typeof username !== "string") {
+            integrationStates.delete(player.id);
+            return { status: "error",reason: "integration_record_invalid_legacy_discord_username" };
+        }
+        value = {
+            ...value,
+            luminote: needsLuminoteUpgrade ? getLegacyLuminoteSettings(value.legacyTags) : value.luminote,
+            discord: needsDiscordUpgrade ? { linked: linked === true,username: username ?? "" } : value.discord
+        };
         const upgraded = await writePlayerRecord(player,"integrations",value,validateIntegrationRecord);
         if (upgraded.status !== "ok") {
             integrationStates.delete(player.id);
@@ -66,7 +85,7 @@ async function loadIntegrationState(player) {
         value = verified.value;
     } else if (!validateIntegrationRecord(value)) {
         integrationStates.delete(player.id);
-        return { status: "error",reason: "integration_record_invalid_luminote_data" };
+        return { status: "error",reason: "integration_record_invalid_settings" };
     }
     integrationStates.set(player.id,JSON.parse(JSON.stringify(value)));
     return { status: "ok" };
@@ -74,6 +93,36 @@ async function loadIntegrationState(player) {
 
 function isIntegrationStateLoaded(player) {
     return Boolean(player && typeof player.id === "string" && integrationStates.has(player.id));
+}
+
+function getDiscordLinkState(player) {
+    if (!isIntegrationStateLoaded(player)) return { linked: false,username: "" };
+    const state = integrationStates.get(player.id).discord;
+    return { linked: state.linked,username: state.username };
+}
+
+function setDiscordLinkState(player,linked,username) {
+    if (!isIntegrationStateLoaded(player)) return Promise.resolve({ status: "error",reason: "integration_state_not_loaded" });
+    if (typeof linked !== "boolean" || typeof username !== "string") return Promise.resolve({ status: "error",reason: "invalid_discord_link_state" });
+    return enqueueIntegrationUpdate(player,async() => {
+        const current = integrationStates.get(player.id);
+        if (!current) return { status: "error",reason: "integration_state_not_loaded" };
+        if (current.discord.linked === linked && current.discord.username === username) return { status: "ok",changed: false };
+        const next = JSON.parse(JSON.stringify(current));
+        next.discord = { linked,username };
+        const written = await writePlayerRecord(player,"integrations",next,validateIntegrationRecord);
+        if (written.status !== "ok") return { status: "error",reason: "integration_record_write_failed",detail: written };
+        const verified = readPlayerRecord(player,"integrations",validateIntegrationRecord);
+        if (verified.status !== "ok" || verified.value.discord.linked !== linked || verified.value.discord.username !== username) {
+            return { status: "error",reason: "integration_record_verification_failed",detail: verified };
+        }
+        integrationStates.set(player.id,JSON.parse(JSON.stringify(verified.value)));
+        return { status: "ok",changed: true };
+    }).catch(error => ({
+        status: "error",
+        reason: "discord_link_update_failed",
+        message: String(error?.message ?? error).slice(0,500)
+    }));
 }
 
 function getLuminoteMusicOff(player) {
@@ -136,9 +185,11 @@ function unloadIntegrationState(playerId) {
 
 export {
     DEFAULT_LUMINOTE_VOLUME,
+    getDiscordLinkState,
     getLuminoteMusicOff,
     getLuminoteVolume,
     loadIntegrationState,
+    setDiscordLinkState,
     setLuminoteMusicOff,
     setLuminoteVolume,
     unloadIntegrationState,
