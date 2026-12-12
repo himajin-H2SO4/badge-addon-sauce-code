@@ -100,6 +100,7 @@ function buildPlayerRecordV4(payload) {
             ownedIds: [...new Set(payload.badgeOwnership)],
             rankTags: [...new Set(payload.rankOwnershipTags)],
             displayOrderLegacy: null,
+            displayOrderLegacyRaw: null,
             legacyMetadata: {}
         },
         progress: {},
@@ -130,8 +131,18 @@ function buildPlayerRecordV4(payload) {
             }
         }
         if (group === "badges") {
-            if (id === "badge:display_order_v1") records.badges.displayOrderLegacy = value;
-            else records.badges.legacyMetadata[id] = value;
+            if (id === "badge:display_order_v1") {
+                if (typeof value !== "string") return { status: "error",reason: "invalid_legacy_display_order" };
+                let parsed;
+                try {
+                    parsed = JSON.parse(value);
+                } catch {
+                    return { status: "error",reason: "invalid_legacy_display_order" };
+                }
+                if (!validateStringArray(parsed)) return { status: "error",reason: "invalid_legacy_display_order" };
+                records.badges.displayOrderLegacy = parsed;
+                records.badges.displayOrderLegacyRaw = value;
+            } else records.badges.legacyMetadata[id] = value;
         } else if (group === "violations") {
             if (id === "server:violation_record_count") records.violations.recordCountLegacy = value;
             else records.violations[id] = value;
@@ -166,6 +177,7 @@ function validatePlayerRecordV4(record) {
     if (!validateStringArray(badges.ownedIds) || new Set(badges.ownedIds).size !== badges.ownedIds.length) return false;
     if (!validateStringArray(badges.rankTags) || new Set(badges.rankTags).size !== badges.rankTags.length) return false;
     if (badges.displayOrderLegacy !== null && !validateStringArray(badges.displayOrderLegacy)) return false;
+    if (badges.displayOrderLegacyRaw !== null && typeof badges.displayOrderLegacyRaw !== "string") return false;
     const integrations = record.records.integrations;
     if (!validateStringArray(integrations.legacyTags)) return false;
     const integrationProperties = { ...integrations };
