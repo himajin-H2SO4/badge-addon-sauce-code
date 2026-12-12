@@ -493,6 +493,7 @@ function createManualBackup(admin) {
                 }
             }
         }
+        appendSystemLog("backup_created",`バックアップ ${backupId} を作成。対象 ${included}人 / スキップ ${skipped}人`,admin.name);
         return {success:true,backupId,playerCount:included,skippedCount:skipped};
     } catch (error) {
         try {
@@ -606,6 +607,7 @@ function restoreManualBackup(admin,backupId) {
             }
         }
     }
+    appendSystemLog("backup_restored",`バックアップ ${backupId} を復元。オンライン ${restored}人 / 次回参加時 ${queued}人 / 失敗 ${failed}人`,admin.name);
     return {success:failed === 0,restored,queued,failed};
 }
 
@@ -862,20 +864,28 @@ function setMaintenanceMode(enabled,admin) {
 }
 
 function appendSystemLog(type,message,actor = "システム") {
+    const previousNext = world.getDynamicProperty(SYSTEM_LOG_NEXT_PROPERTY);
+    const previousCount = world.getDynamicProperty(SYSTEM_LOG_COUNT_PROPERTY);
     try {
-        const nextIndex = Math.max(0,Math.min(SYSTEM_LOG_LIMIT - 1,Math.floor(Number(world.getDynamicProperty(SYSTEM_LOG_NEXT_PROPERTY)) || 0)));
-        const count = Math.max(0,Math.min(SYSTEM_LOG_LIMIT,Math.floor(Number(world.getDynamicProperty(SYSTEM_LOG_COUNT_PROPERTY)) || 0)));
+        const nextIndex = Math.max(0,Math.min(SYSTEM_LOG_LIMIT - 1,Math.floor(Number(previousNext) || 0)));
+        const count = Math.max(0,Math.min(SYSTEM_LOG_LIMIT,Math.floor(Number(previousCount) || 0)));
         const now = Date.now();
         const timestamp = new Date(now + 9 * 60 * 60 * 1000).toISOString().replace("T"," ").slice(0,19);
-        const entry = {at:now,timestamp,type:String(type),actor:String(actor),message:String(message)};
+        const entry = {at:now,timestamp,type:String(type).slice(0,64),actor:String(actor).slice(0,100),message:String(message).slice(0,500)};
         const key = `${SYSTEM_LOG_PREFIX}${nextIndex}`;
         const serialized = JSON.stringify(entry);
         world.setDynamicProperty(key,serialized);
-        if (world.getDynamicProperty(key) !== serialized) return false;
+        if (world.getDynamicProperty(key) !== serialized) throw new Error("ログ本文の保存検証に失敗しました。");
         world.setDynamicProperty(SYSTEM_LOG_NEXT_PROPERTY,(nextIndex + 1) % SYSTEM_LOG_LIMIT);
         world.setDynamicProperty(SYSTEM_LOG_COUNT_PROPERTY,Math.min(count + 1,SYSTEM_LOG_LIMIT));
+        if (world.getDynamicProperty(SYSTEM_LOG_NEXT_PROPERTY) !== (nextIndex + 1) % SYSTEM_LOG_LIMIT) throw new Error("ログ位置の保存検証に失敗しました。");
+        if (world.getDynamicProperty(SYSTEM_LOG_COUNT_PROPERTY) !== Math.min(count + 1,SYSTEM_LOG_LIMIT)) throw new Error("ログ件数の保存検証に失敗しました。");
         return true;
     } catch (error) {
+        try {
+            world.setDynamicProperty(SYSTEM_LOG_NEXT_PROPERTY,previousNext);
+            world.setDynamicProperty(SYSTEM_LOG_COUNT_PROPERTY,previousCount);
+        } catch {}
         console.warn(`[Badge] system log write failed: ${error}`);
         return false;
     }
@@ -1268,6 +1278,7 @@ function migrateOldBadgeTags(player) {
         if (player.getDynamicProperty(MIGRATION_PROPERTY) !== true) throw new Error("移行完了フラグの保存に失敗しました。");
     } catch (error) {
         console.warn(`[Badge] badge migration stopped for ${player.name}: ${error}`);
+        appendSystemLog("migration_failed",`旧バッジタグ移行に失敗: ${error}`,player.name);
         player.sendMessage("§cバッジデータの移行を完了できませんでした。旧データは可能な限り保持しています。管理者に連絡してください。");
     }
 }
