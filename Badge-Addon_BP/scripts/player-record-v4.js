@@ -47,15 +47,28 @@ const PROPERTY_GROUPS = Object.freeze({
 
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
+function validateStringArray(value) {
+    return Array.isArray(value) && value.every(item => typeof item === "string" && item.length > 0);
+}
+
 function validateMigrationPayload(payload) {
     if (!isObject(payload) || payload.status !== "ok") return false;
     if (payload.format !== "badge-v4-migration-payload-v1") return false;
     if (typeof payload.playerId !== "string" || payload.playerId.length === 0) return false;
-    if (!isObject(payload.legacyProperties) || !Array.isArray(payload.legacyTags)) return false;
-    if (!Array.isArray(payload.badgeOwnership) || !Array.isArray(payload.unknownBadgeTags)) return false;
-    if (!Array.isArray(payload.rankOwnershipTags) || !Array.isArray(payload.permissionTags)) return false;
-    if (!Array.isArray(payload.legacyUnderscoreTags) || !Array.isArray(payload.progressTags)) return false;
-    if (!Array.isArray(payload.integrationTags) || !Array.isArray(payload.unclassifiedTags)) return false;
+    if (!isObject(payload.legacyProperties)) return false;
+    const arrays = [
+        payload.legacyTags,
+        payload.badgeOwnership,
+        payload.unknownBadgeTags,
+        payload.rankOwnershipTags,
+        payload.permissionTags,
+        payload.legacyUnderscoreTags,
+        payload.progressTags,
+        payload.integrationTags,
+        payload.unclassifiedTags
+    ];
+    if (!arrays.every(validateStringArray)) return false;
+    if (payload.sourceWarnings !== undefined && !Array.isArray(payload.sourceWarnings)) return false;
     return true;
 }
 
