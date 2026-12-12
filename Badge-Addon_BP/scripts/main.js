@@ -524,13 +524,6 @@ function getDisplayOrder(player) {
             if (Array.isArray(parsed)) {
                 const normalized = normalizeDisplayOrder(player, parsed);
 
-                if (JSON.stringify(parsed) !== JSON.stringify(normalized)) {
-                    player.setDynamicProperty(
-                        DISPLAY_PROPERTY,
-                        JSON.stringify(normalized)
-                    );
-                }
-
                 return normalized;
             }
         } catch {}
@@ -541,13 +534,22 @@ function getDisplayOrder(player) {
         .slice(0, MAX_DISPLAY_BADGES);
 }
 
-function saveDisplayOrder(player, ids) {
-    const normalized = normalizeDisplayOrder(player, ids);
-
-    player.setDynamicProperty(
-        DISPLAY_PROPERTY,
-        JSON.stringify(normalized)
-    );
+function saveDisplayOrder(player,ids) {
+    let previous;
+    try {
+        previous = player.getDynamicProperty(DISPLAY_PROPERTY);
+        const serialized = JSON.stringify(normalizeDisplayOrder(player,ids));
+        player.setDynamicProperty(DISPLAY_PROPERTY,serialized);
+        if (player.getDynamicProperty(DISPLAY_PROPERTY) !== serialized) throw new Error("display_order_readback_mismatch");
+        return true;
+    } catch (error) {
+        try {
+            player.setDynamicProperty(DISPLAY_PROPERTY,previous);
+        } catch {
+        }
+        console.warn(`[Badge] display order save failed for ${player.name}: ${error}`);
+        return false;
+    }
 }
 
 function getRankText(player) {
@@ -1958,13 +1960,13 @@ async function showOwnedBadges(player) {
     }
 }
 
-async function showBadgeDisplaySettings(player) {
+async function showBadgeDisplaySettings(player,message = "") {
     const owned = getDisplayableBadges(player);
     const selected = getDisplayOrder(player);
 
     const form = new ActionFormData()
         .title("バッジ表示設定")
-        .body(`表示中: ${selected.length}/${MAX_DISPLAY_BADGES}個
+        .body(`${message ? message + "\n" : ""}表示中: ${selected.length}/${MAX_DISPLAY_BADGES}個
 選ぶと表示・非表示が切り替わります。`);
 
     for (const badge of owned) {
@@ -1994,10 +1996,11 @@ async function showBadgeDisplaySettings(player) {
             return showBadgeDisplaySettings(player);
         }
 
-        saveDisplayOrder(player, next);
+        if (!saveDisplayOrder(player,next)) {
+            return showBadgeDisplaySettings(player,"保存に失敗しました。設定は変更されていません。");
+        }
         refreshNameTag(player);
-
-        return showBadgeDisplaySettings(player);
+        return showBadgeDisplaySettings(player,"保存しました。");
     }
 
     if (res.selection === owned.length) {
@@ -2049,8 +2052,11 @@ async function showReorderMenu(player) {
         const next = [...order];
         [next[index], next[target]] = [next[target], next[index]];
 
-        saveDisplayOrder(player, next);
+        if (!saveDisplayOrder(player,next)) {
+            return showBadgeDisplaySettings(player,"保存に失敗しました。表示順は変更されていません。");
+        }
         refreshNameTag(player);
+        return showBadgeDisplaySettings(player,"保存しました。");
     }
 
     return showReorderMenu(player);
