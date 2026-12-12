@@ -12,7 +12,8 @@ const RECORD_IDS = Object.freeze({
     profile: "badge:v4:profile",
     progress: "badge:v4:progress",
     discord: "badge:v4:discord",
-    violations: "badge:v4:violations"
+    violations: "badge:v4:violations",
+    integration: "badge:v4:integration"
 });
 
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -22,9 +23,7 @@ const isFiniteNumber = value => typeof value === "number" && Number.isFinite(val
 const isNonNegativeNumber = value => isFiniteNumber(value) && value >= 0;
 const isNonNegativeInteger = value => Number.isSafeInteger(value) && value >= 0;
 const isStringArray = value => Array.isArray(value) && value.length <= MAX_PROGRESS_ITEMS && value.every(isString);
-const isNumberMap = value => isObject(value) && Object.values(value).every(isNonNegativeNumber);
 const isTimestampMap = value => isObject(value) && Object.values(value).every(isNonNegativeNumber);
-const isStringMap = value => isObject(value) && Object.values(value).every(isString);
 
 function isManagementHistory(value) {
     if (!Array.isArray(value) || value.length > MAX_HISTORY_ENTRIES) return false;
@@ -55,14 +54,14 @@ function isProfileRecord(value) {
 }
 
 function isProgressRecord(value) {
-    return isObject(value) && isStringArray(value.breadCollection) && isStringArray(value.unhealthyBreadCollection) && isStringArray(value.xmasBreadCollection) && isNonNegativeInteger(value.secretCmdProgress) && isNonNegativeInteger(value.xmasSnowmanCount);
+    return isObject(value) && isStringArray(value.breadCollection) && isStringArray(value.unhealthyBreadCollection) && isStringArray(value.xmasBreadCollection) && isStringArray(value.stampTags) && isStringArray(value.secretCmdTags) && isStringArray(value.xmasEventTags);
 }
 
 function isDiscordRecord(value) {
     return isObject(value) && isBoolean(value.linked) && isString(value.username);
 }
 
-function isViolationsRecord(value) {
+function isIntegrationRecord(value) {\n    return isObject(value) && isBoolean(value.installed) && isBoolean(value.musicOff) && (value.volume === null || (isNonNegativeInteger(value.volume) && value.volume <= 100));\n}\n\nfunction isViolationsRecord(value) {
     return isObject(value) && isNonNegativeInteger(value.points) && isNonNegativeNumber(value.lastAdd) && isNonNegativeInteger(value.decayPeriods) && (value.decayCheckDay === null || isString(value.decayCheckDay)) && isNonNegativeInteger(value.recordCount) && value.recordCount <= MAX_VIOLATION_RECORDS;
 }
 
