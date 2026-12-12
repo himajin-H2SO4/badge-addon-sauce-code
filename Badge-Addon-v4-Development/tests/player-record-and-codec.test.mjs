@@ -596,7 +596,7 @@ test("Luminote integration state persists settings and retains cache after write
     assert.equal(volume.status,"ok");
     assert.equal(volume.value,80);
     assert.equal(getLuminoteVolume(player),80);
-    player.failKey = "badge:v4:rec:integrations:slot:1:chunk:0";
+    player.failKey = "badge:v4:rec:integrations:slot:0:chunk:0";
     const failed = await setLuminoteVolume(player,90);
     assert.equal(failed.status,"error");
     assert.equal(getLuminoteVolume(player),80);
