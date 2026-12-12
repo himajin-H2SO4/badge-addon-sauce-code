@@ -9,13 +9,26 @@ function cloneJson(value) {
     return JSON.parse(JSON.stringify(value));
 }
 
+function validateDisplayOrderFields(record) {
+    if (record.displayOrderLegacyRaw === null) return record.displayOrderLegacy === null;
+    if (typeof record.displayOrderLegacyRaw !== "string") return false;
+    try {
+        const parsed = JSON.parse(record.displayOrderLegacyRaw);
+        return Array.isArray(parsed)
+            && parsed.every(id => typeof id === "string" && id.length > 0)
+            && JSON.stringify(parsed) === JSON.stringify(record.displayOrderLegacy);
+    } catch {
+        return false;
+    }
+}
+
 function validateBadgeRecord(record) {
     return isObject(record)
         && Array.isArray(record.ownedIds)
         && record.ownedIds.every(id => typeof id === "string" && id.length > 0)
         && new Set(record.ownedIds).size === record.ownedIds.length
         && Array.isArray(record.rankTagsAtMigration)
-        && record.rankTagsAtMigration.every(tag => typeof tag === "string" && tag.length > 0)
+        && record.rankTagsAtMigration.every(tag => typeof tag === "string" && tag.startsWith("rank_") && tag.length > 5)
         && new Set(record.rankTagsAtMigration).size === record.rankTagsAtMigration.length
         && isObject(record.rankState)
         && Array.isArray(record.rankState.normalOrder)
@@ -29,7 +42,7 @@ function validateBadgeRecord(record) {
         && typeof record.rankState.displayEnabled === "boolean"
         && isObject(record.legacyMetadata)
         && (record.displayOrderLegacy === null || (Array.isArray(record.displayOrderLegacy) && record.displayOrderLegacy.every(id => typeof id === "string" && id.length > 0)))
-        && (record.displayOrderLegacyRaw === null || typeof record.displayOrderLegacyRaw === "string");
+        && validateDisplayOrderFields(record);
 }
 
 function enqueueMutation(player,task) {
