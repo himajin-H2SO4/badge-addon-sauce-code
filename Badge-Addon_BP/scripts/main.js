@@ -1656,16 +1656,172 @@ function isProfileAdministrator(player) {
 function getProfileVisibility(player,key) {
     const property = PROFILE_VISIBILITY_PROPERTIES[key];
     if (!property) return false;
-    return player.getDynamicProperty(property) !== false;
+    try {
+        const value = player.getDynamicProperty(property);
+        if (value === undefined) return true;
+        return typeof value === "boolean" ? value : false;
+    } catch {
+        return false;
+    }
 }
 
 function setProfileVisibility(player,key,value) {
     const property = PROFILE_VISIBILITY_PROPERTIES[key];
     if (!property) return false;
-    player.setDynamicProperty(property,Boolean(value));
-    return true;
+    let previous;
+    try {
+        previous = player.getDynamicProperty(property);
+        const next = Boolean(value);
+        player.setDynamicProperty(property,next);
+        if (player.getDynamicProperty(property) !== next) throw new Error("profile_visibility_readback_mismatch");
+        return true;
+    } catch {
+        try {
+            player.setDynamicProperty(property,previous);
+        } catch {
+        }
+        return false;
+    }
 }
 
+async function showProfileMenu(player) {
+    const form = new ActionFormData().title("プロフィール").body("プロフィール関連の機能を選択してください。").button("§0プロフィールを見る").button("§0プロフィールを設定").button("§0戻る");
+    const result = await form.show(player);
+    if (result.canceled || result.selection === 2) return showMainMenu(player);
+    if (result.selection === 0) return showProfilePlayerList(player);
+    if (result.selection === 1) return showProfileSettings(player);
+}
+
+async function showProfileSettings(player) {
+    const form = new ActionFormData()
+        .title("プロフィール設定")
+        .body("設定する項目を選択してください。")
+        .button("§0プロフィール設定")
+        .button("§0表示設定")
+        .button("§0その他")
+        .button("§0戻る");
+    const result = await form.show(player);
+    if (result.canceled || result.selection === 3) return showProfileMenu(player);
+    if (result.selection === 0) return showProfilePrivacySettings(player);
+    if (result.selection === 1) return showDisplaySettingsMenu(player);
+    if (result.selection === 2) return showOtherProfileSettings(player);
+}
+
+async function showVisibilitySettings(player,settings,title,backFunction,message = "") {
+    const form = new ActionFormData()
+        .title(title)
+        .body((message ? message + "\n" : "") + "公開・非公開を切り替えられます。初期設定はすべて公開です。");
+    for (const setting of settings) {
+        form.button((getProfileVisibility(player,setting.key) ? "§a[公開] " : "§c[非公開] ") + setting.label);
+    }
+    form.button("§0戻る");
+    const result = await form.show(player);
+    if (result.canceled || result.selection === settings.length) return backFunction(player);
+    if (result.selection < 0 || result.selection >= settings.length) return showVisibilitySettings(player,settings,title,backFunction,message);
+    const selected = settings[result.selection];
+    const nextValue = !getProfileVisibility(player,selected.key);
+    if (!setProfileVisibility(player,selected.key,nextValue)) {
+        return showVisibilitySettings(player,settings,title,backFunction,"保存に失敗しました。設定は変更されていません。");
+    }
+    return showVisibilitySettings(player,settings,title,backFunction,"保存しました。");
+}
+
+async function showProfilePrivacySettings(player) {
+    return showVisibilitySettings(player,[
+        {key:"profile",label:"プロフィール全体"},
+        {key:"stats",label:"統計情報"}
+    ],"プロフィール設定",showProfileSettings);
+}
+
+async function showOtherProfileSettings(player) {
+    return showVisibilitySettings(player,[
+        {key:"ranking",label:"ランキングへの掲載"},
+        {key:"badges",label:"所持バッジ"}
+    ],"その他の公開設定",showProfileSettings);
+}
+
+async function showDisplaySettingsMenu(player) {
+    const form = new ActionFormData()
+        .title("表示設定")
+        .body("ネームタグとプロフィールに表示する内容を設定できます。")
+        .button("§0ランク表示")
+        .button("§0バッジ表示")
+        .button("§0戻る");
+    const result = await form.show(player);
+    if (result.canceled || result.selection === 2) return showProfileSettings(player);
+    if (result.selection === 0) return showRankSettings(player);
+    if (result.selection === 1) return showBadgeDisplaySettings(player);
+}
+
+async function showRankSettings(player,message = "") {
+    const state = getRankState(player);
+    if (!state) return showDisplaySettingsMenu(player);
+    const displayed = getDisplayedRank(player);
+    const body = [
+        "ランク表示: " + (state.displayEnabled ? "ON" : "OFF"),
+        "現在の表示ランク: " + (displayed ? formatRankTag(displayed) : "なし"),
+        "",
+        message
+    ].filter(Boolean).join("\n");
+    const form = new ActionFormData()
+        .title("ランク表示設定")
+        .body(body)
+        .button(state.displayEnabled ? "§0ランク表示をOFFにする" : "§0ランク表示をONにする")
+        .button("§0表示ランクを選択")
+        .button("§0戻る");
+    const result = await form.show(player);
+    if (result.canceled || result.selection === 2) return showDisplaySettingsMenu(player);
+    if (result.selection === 0) {
+        const saved = await setRankDisplayEnabled(player,!state.displayEnabled);
+        if (saved.status !== "ok") return showRankSettings(player,"保存に失敗しました。設定は変更されていません。");
+        refreshNameTag(player);
+        return showRankSettings(player,"保存しました。");
+    }
+    if (result.selection === 1) return showRankSelection(player);
+}
+
+async function showRankSelection(player) {
+    const synced = await syncRankState(player);
+    if (synced.status !== "ok") {
+        const errorForm = new ActionFormData()
+            .title("表示ランク選択")
+            .body("ランク情報を読み取れませんでした。現在の設定は変更していません。")
+            .button("§0戻る");
+        await errorForm.show(player);
+        return showRankSettings(player);
+    }
+    const state = getRankState(player);
+    if (!state) return showRankSettings(player);
+    const canSelectLocked = player.hasTag(ADMIN_TAG);
+    const entries = [];
+    const body = ["通常ランク"];
+    for (const tag of state.normalOrder) {
+        entries.push({tag,locked:false});
+    }
+    if (canSelectLocked && state.lockedOrder.length > 0) {
+        body.push("","強制表示ランク");
+        for (const tag of state.lockedOrder) entries.push({tag,locked:true});
+    }
+    if (entries.length === 0) {
+        body.push("","所持しているランクはありません。");
+    }
+    const form = new ActionFormData().title("表示ランク選択").body(body.join("\n"));
+    for (const entry of entries) {
+        const selected = entry.locked
+            ? state.selectedLocked === entry.tag
+            : state.selectedNormal === entry.tag;
+        form.button((selected ? "§a[選択中] " : "§0") + formatRankTag(entry.tag));
+    }
+    form.button("§0戻る");
+    const result = await form.show(player);
+    if (result.canceled || result.selection === entries.length) return showRankSettings(player);
+    const entry = entries[result.selection];
+    if (!entry) return showRankSettings(player);
+    const saved = await selectRank(player,entry.tag,canSelectLocked);
+    if (saved.status !== "ok") return showRankSettings(player,"保存に失敗しました。ランクの所持状態を確認してください。");
+    refreshNameTag(player);
+    return showRankSettings(player,"保存しました。");
+}
 async function showProfileMenu(player) {
     const form = new ActionFormData().title("プロフィール").body("プロフィール関連の機能を選択してください。").button("§0プロフィールを見る").button("§0プロフィールを設定").button("§0戻る");
     const result = await form.show(player);
@@ -1791,15 +1947,13 @@ async function showBadgeMenu(player) {
         .title("バッジ")
         .body("バッジ関連の機能を選択してください。")
         .button("§0バッジ一覧")
-        .button("§0表示設定")
         .button("§0バッジ図鑑")
         .button("§0戻る");
 
     const res = await form.show(player);
-    if (res.canceled || res.selection === 3) return showMainMenu(player);
+    if (res.canceled || res.selection === 2) return showMainMenu(player);
     if (res.selection === 0) return showOwnedBadges(player);
-    if (res.selection === 1) return showDisplaySettings(player);
-    if (res.selection === 2) return showEncyclopedia(player);
+    if (res.selection === 1) return showEncyclopedia(player);
 }
 
 async function showOwnedBadges(player) {
@@ -1822,7 +1976,7 @@ async function showOwnedBadges(player) {
     }
 }
 
-async function showDisplaySettings(player) {
+async function showBadgeDisplaySettings(player) {
     const owned = getDisplayableBadges(player);
     const selected = getDisplayOrder(player);
 
@@ -1855,13 +2009,13 @@ async function showDisplaySettings(player) {
             player.sendMessage(
                 `§c表示できるバッジは最大${MAX_DISPLAY_BADGES}個です。`
             );
-            return showDisplaySettings(player);
+            return showBadgeDisplaySettings(player);
         }
 
         saveDisplayOrder(player, next);
         refreshNameTag(player);
 
-        return showDisplaySettings(player);
+        return showBadgeDisplaySettings(player);
     }
 
     if (res.selection === owned.length) {
@@ -1888,7 +2042,7 @@ async function showReorderMenu(player) {
     const res = await form.show(player);
 
     if (res.canceled || res.selection === order.length) {
-        return showDisplaySettings(player);
+        return showBadgeDisplaySettings(player);
     }
 
     const index = res.selection;
