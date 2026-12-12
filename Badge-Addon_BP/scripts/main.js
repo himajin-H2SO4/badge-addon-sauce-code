@@ -1821,7 +1821,7 @@ async function showRankSelection(player) {
     if (result.canceled || result.selection === entries.length) return showRankSettings(player);
     const entry = entries[result.selection];
     if (!entry) return showRankSettings(player);
-    const saved = await selectRank(player,entry.tag,canSelectLocked);
+    const saved = await selectRank(player,entry.tag);
     if (saved.status !== "ok") return showRankSettings(player,"保存に失敗しました。ランクの所持状態を確認してください。");
     refreshNameTag(player);
     return showRankSettings(player,"保存しました。");
