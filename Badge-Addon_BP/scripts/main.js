@@ -1056,10 +1056,10 @@ function checkPlayerHeadBadge(player) {
 async function applyCountAdjustment(admin,target,kind,delta,reason) {
     const property = kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY;
     const saved = await adjustProgressNumber(target,property,delta);
-    if (saved.status !== "ok") return false;
+    if (saved.status !== "ok") return saved;
     syncCountTierBadges(target,kind);
     appendBadgeManagementHistory(target,{type:"count_adjustment",kind,before:saved.before,delta,after:saved.after,reason,admin:admin.name,at:Date.now()});
-    return true;
+    return { status: "ok" };
 }
 
 async function updateBugReportCount(player) {
@@ -2253,8 +2253,11 @@ async function showCountAdjustmentForm(admin,target,kind) {
         return showCountManagementMenu(admin,target,kind);
     }
     const delta = Number(rawDelta);
-    if (!(await applyCountAdjustment(admin,target,kind,delta,reason))) {
-        admin.sendMessage("§c数値が0未満になるため修正できません。");
+    const adjustment = await applyCountAdjustment(admin,target,kind,delta,reason);
+    if (adjustment.status !== "ok") {
+        admin.sendMessage(adjustment.reason === "progress_number_out_of_range"
+            ? "§c数値が0未満になるため修正できません。"
+            : "§c数値を保存できませんでした。設定は変更されていません。");
         return showCountManagementMenu(admin,target,kind);
     }
     const property = kind === "idea" ? IDEA_ADOPTION_PROPERTY : APPROVED_GRIEF_REPORT_PROPERTY;
