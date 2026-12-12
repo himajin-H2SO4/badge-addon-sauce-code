@@ -26,7 +26,7 @@ import {
 
 import { BADGES, BADGE_RARITIES } from "./badges.js";
 import { runLegacyMigrationV4 } from "./legacy-migration-runner-v4.js";
-import { addBadgeOwnership,appendBadgeManagementHistory,getBadgeEarnedAt,getBadgeManagementHistory,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,setBadgeEarnedAt,unloadBadgeState } from "./badge-state-v4.js";
+import { addBadgeOwnership,appendBadgeManagementHistory,getBadgeDisplayOrder,getBadgeEarnedAt,getBadgeManagementHistory,isBadgeStateLoaded,loadBadgeState,ownsBadge,removeBadgeOwnership,setBadgeDisplayOrder,setBadgeEarnedAt,unloadBadgeState } from "./badge-state-v4.js";
 import { formatRankTag,getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "./rank-state-v4.js";
 import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "./profile-state-v4.js";
 import { DEFAULT_LUMINOTE_VOLUME,getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "./integration-state-v4.js";
@@ -36,7 +36,6 @@ const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
 
 
-const DISPLAY_PROPERTY = "badge:display_order_v1";
 const WAS_OPERATOR_PROPERTY = "badge:was_operator_v1";
 
 const PLAYTIME_PROPERTY = "badge:playtime_seconds";
@@ -467,44 +466,19 @@ function normalizeDisplayOrder(player, ids) {
 }
 
 function getDisplayOrder(player) {
-    try {
-        const raw = player.getDynamicProperty(DISPLAY_PROPERTY);
-        if (typeof raw === "string") {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed)) return normalizeDisplayOrder(player,parsed);
-        }
-    } catch {
-    }
-    return getDisplayableBadges(player)
-        .map(badge => badge.id)
-        .slice(0,MAX_DISPLAY_BADGES);
+    const stored = getBadgeDisplayOrder(player);
+    if (Array.isArray(stored)) return normalizeDisplayOrder(player,stored);
+    return getDisplayableBadges(player).map(badge => badge.id).slice(0,MAX_DISPLAY_BADGES);
 }
-function saveDisplayOrder(player,ids,force = false) {
-    let previous;
-    try {
-        previous = player.getDynamicProperty(DISPLAY_PROPERTY);
-        if (!force && previous !== undefined) {
-            if (typeof previous !== "string") return false;
-            let parsed;
-            try {
-                parsed = JSON.parse(previous);
-            } catch {
-                return false;
-            }
-            if (!Array.isArray(parsed) || parsed.some(id => typeof id !== "string")) return false;
-        }
-        const serialized = JSON.stringify(normalizeDisplayOrder(player,ids));
-        player.setDynamicProperty(DISPLAY_PROPERTY,serialized);
-        if (player.getDynamicProperty(DISPLAY_PROPERTY) !== serialized) throw new Error("display_order_readback_mismatch");
-        return true;
-    } catch (error) {
-        try {
-            player.setDynamicProperty(DISPLAY_PROPERTY,previous);
-        } catch {
-        }
-        console.warn(`[Badge] display order save failed for ${player.name}: ${error}`);
+
+async function saveDisplayOrder(player,ids,force = false) {
+    const normalized = normalizeDisplayOrder(player,ids);
+    const saved = await setBadgeDisplayOrder(player,normalized);
+    if (saved.status !== "ok") {
+        console.warn(`[Badge] display order save failed for ${player.name}: ${saved.reason}`);
         return false;
     }
+    return true;
 }
 
 function getRankText(player) {
@@ -566,7 +540,7 @@ async function awardBadge(player,id,notify = true) {
     }
     try {
         const currentOrder = getDisplayOrder(player);
-        saveDisplayOrder(player,currentOrder);
+        await saveDisplayOrder(player,currentOrder);
     } catch (error) {
         console.warn(`[Badge] display order update failed for ${player.name}: ${error}`);
     }
@@ -739,7 +713,7 @@ async function revokeConditionBadge(player,id,reason) {
     if (historySaved.status !== "ok") console.warn(`[Badge] revocation history save failed for ${player.name}: ${historySaved.reason}`);
     try {
         const currentOrder = getDisplayOrder(player).filter(badgeId => badgeId !== id);
-        saveDisplayOrder(player,currentOrder);
+        await saveDisplayOrder(player,currentOrder);
     } catch (error) {
         console.warn(`[Badge] display order update failed for ${player.name}: ${error}`);
     }
@@ -1155,12 +1129,12 @@ async function initializePlayer(player,isJoining = false) {
         const defaults = getDisplayableBadges(player)
             .map(b => b.id)
             .slice(0,MAX_DISPLAY_BADGES);
-        saveDisplayOrder(player,defaults);
+        await saveDisplayOrder(player,defaults);
     } else if (typeof rawDisplayOrder === "string") {
         try {
             const current = JSON.parse(rawDisplayOrder);
             if (Array.isArray(current) && current.every(id => typeof id === "string")) {
-                saveDisplayOrder(player,current);
+                await saveDisplayOrder(player,current);
             } else {
                 console.warn(`[Badge] invalid display order preserved for ${player.name}`);
             }
@@ -2001,7 +1975,7 @@ async function showBadgeDisplaySettings(player,message = "") {
             return showBadgeDisplaySettings(player);
         }
 
-        if (!saveDisplayOrder(player,next,true)) {
+        if (!(await saveDisplayOrder(player,next,true))) {
             return showBadgeDisplaySettings(player,"保存に失敗しました。設定は変更されていません。");
         }
         refreshNameTag(player);
