@@ -17,7 +17,7 @@ function makePayload() {
             "badge:discord_username_v1": "example_user",
             "server:violation_points": 4,
             "server:violation_record_count": 1,
-            "server:violation_record_0": "{\"id\":0}",
+            "server:violation_record_1": "{\"id\":1}",
             "custom:future_property": { x: 1,y: 2,z: 3 }
         },
         legacyTags: ["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","future_tag"],
@@ -46,7 +46,7 @@ test("player record groups known legacy values and retains unknown values",() =>
     assert.deepEqual(record.records.integrations.legacyTags,["luminote_installed"]);
     assert.deepEqual(record.records.legacy.rawTags,["badge-alpha","badge-unknown","rank_gold","badge_admin","stamp_1","luminote_installed","future_tag"]);
     assert.deepEqual(record.records.legacy.progressTags,["stamp_1"]);
-    assert.equal(record.records.violations.records["0"],"{\"id\":0}");
+    assert.equal(record.records.violations.records["1"],"{\"id\":1}");
     assert.equal(record.records.violations.recordCountLegacy,1);
     assert.deepEqual(record.records.legacy.unclassifiedProperties["custom:future_property"],{x:1,y:2,z:3});
     assert.deepEqual(record.records.legacy.unclassifiedTags,["future_tag"]);
@@ -61,6 +61,9 @@ test("player record builder rejects malformed payload arrays",() => {
     payload.badgeOwnership = ["valid",null];
     assert.equal(validateMigrationPayload(payload),false);
     assert.equal(buildPlayerRecordV4(payload).reason,"invalid_migration_payload");
+    const invalidPropertyPayload = makePayload();
+    invalidPropertyPayload.legacyProperties["custom:invalid"] = Infinity;
+    assert.equal(validateMigrationPayload(invalidPropertyPayload),false);
 });
 
 test("player record validator rejects missing logical groups",() => {
@@ -102,6 +105,9 @@ test("player record validator rejects duplicate badge IDs and malformed violatio
     const invalidViolation = structuredClone(record);
     invalidViolation.records.violations.records["not-an-index"] = "{}";
     assert.equal(validatePlayerRecordV4(invalidViolation),false);
+    const zeroIndex = structuredClone(record);
+    zeroIndex.records.violations.records["0"] = "{\"id\":0}";
+    assert.equal(validatePlayerRecordV4(zeroIndex),false);
 });
 
 import { readPlayerRecord,writePlayerRecord } from "../../Badge-Addon_BP/scripts/record-store-v4.js";
