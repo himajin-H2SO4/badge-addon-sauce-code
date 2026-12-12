@@ -121,7 +121,7 @@ function buildPlayerRecordV4(payload) {
             records[group][id] = value;
         } else if (id.startsWith("server:violation_record_")) {
             const suffix = id.slice("server:violation_record_".length);
-            if (/^\\d+$/.test(suffix)) records.violations.records[suffix] = value;
+            if (/^\d+$/.test(suffix)) records.violations.records[suffix] = value;
             else records.legacy.unclassifiedProperties[id] = value;
         } else {
             records.legacy.unclassifiedProperties[id] = value;
@@ -152,7 +152,7 @@ function validatePlayerRecordV4(record) {
     const violations = record.records.violations;
     if (!isObject(violations.records)) return false;
     for (const [id,value] of Object.entries(violations.records)) {
-        if (!/^\\d+$/.test(id) || typeof value !== "string") return false;
+        if (!/^\d+$/.test(id) || typeof value !== "string") return false;
     }
     if (violations.recordCountLegacy !== undefined && (!Number.isInteger(violations.recordCountLegacy) || violations.recordCountLegacy < 0)) return false;
     const legacy = record.records.legacy;
