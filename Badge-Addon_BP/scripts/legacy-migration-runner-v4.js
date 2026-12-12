@@ -10,6 +10,7 @@ const VIOLATION_PAGE_SCHEMA = "badge-v4-violation-page-v1";
 const MAX_VIOLATION_RECORDS_PER_PAGE = 64;
 const MAX_VIOLATION_PAGES = 10000;
 const RECORD_GROUPS = ["stats","badges","progress","profile","integrations","violations","legacy"];
+let migrationQueue = Promise.resolve();
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function violationPageId(index) {
@@ -197,7 +198,7 @@ async function buildAndWriteLegacyRecords(player,knownBadgeIds) {
     return { status: "ok",record: verified.record };
 }
 
-async function runLegacyMigrationV4(player,knownBadgeIds = []) {
+async function runLegacyMigrationUnlocked(player,knownBadgeIds = []) {
     if (!player || typeof player.id !== "string" || player.id.length === 0) {
         return { status: "error",reason: "invalid_player" };
     }
@@ -231,6 +232,12 @@ async function runLegacyMigrationV4(player,knownBadgeIds = []) {
     const pending = await writeMigrationState(player,"cleanup_pending");
     if (pending.status !== "ok") return { status: "error",reason: "migration_pending_marker_failed",detail: pending };
     return finishMigrationCleanup(player);
+}
+
+function runLegacyMigrationV4(player,knownBadgeIds = []) {
+    const current = migrationQueue.catch(() => undefined).then(() => runLegacyMigrationUnlocked(player,knownBadgeIds));
+    migrationQueue = current.catch(() => undefined);
+    return current;
 }
 
 export {
