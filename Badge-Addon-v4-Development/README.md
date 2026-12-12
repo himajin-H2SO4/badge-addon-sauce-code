@@ -26,3 +26,7 @@ This branch is based on the verified v3.0.0 source in beta/v2.2.0-beta.1.
 - Badge ownership, migration, stats, ranks, profile, Discord, Luminote, violation history, and admin functions have not yet been migrated.
 - No .mcaddon release package has been produced from this development branch.
 - Runtime behavior and performance must be tested in the target Bedrock/Realms environment.
+
+## Source audit
+
+The v3.0.0 persistent-data audit and migration hazards are documented in [`source-audit-v3.md`](./source-audit-v3.md).
