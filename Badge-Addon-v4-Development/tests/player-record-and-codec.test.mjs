@@ -369,6 +369,7 @@ test("badge state deduplicates repeated pending ownership requests",async() => {
 });
 
 import { readFileSync } from "node:fs";
+import { BADGES } from "../../Badge-Addon_BP/scripts/badges.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
@@ -396,4 +397,14 @@ test("migration queue serializes players and yields between migrations",async() 
     ]);
     assert.equal(results.every(result => result.status === "ok"),true);
     assert.ok(yieldedTicks >= 2);
+});
+
+test("badge definitions default to permanent and mark only movement and placement as condition-bound",() => {
+    const conditionBound = ["place-1","place-2","place-3","place-4","place-5","place-6","move-1","move-2","move-3","move-4"];
+    for (const id of conditionBound) {
+        assert.equal(BADGES.find(badge => badge.id === id)?.permanent,false);
+    }
+    for (const badge of BADGES) {
+        if (!conditionBound.includes(badge.id)) assert.notEqual(badge.permanent,false);
+    }
 });
