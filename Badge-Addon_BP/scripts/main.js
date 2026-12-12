@@ -2128,6 +2128,8 @@ world.afterEvents.playerSpawn.subscribe(event => {
 });
 
 world.afterEvents.playerLeave.subscribe(event => {
+    pendingDistances.delete(event.playerId);
+    previousLocations.delete(event.playerId);
     unloadBadgeState(event.playerId);
 });
 
