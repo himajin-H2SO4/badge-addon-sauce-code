@@ -388,6 +388,7 @@ test("badge state deduplicates repeated pending ownership requests",async() => {
 import { readFileSync } from "node:fs";
 import { BADGES } from "../../Badge-Addon_BP/scripts/badges.js";
 import { getDisplayedRank,getRankState,getSelectedRank,selectRank,setRankDisplayEnabled,syncRankState } from "../../Badge-Addon_BP/scripts/rank-state-v4.js";
+import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfileState } from "../../Badge-Addon_BP/scripts/profile-state-v4.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
@@ -406,6 +407,9 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/async function showDisplaySettingsMenu\(player\)/);
     assert.match(main,/async function showRankSelection\(player\)/);
     assert.match(main,/syncRankState\(player\)/);
+    assert.match(main,/loadProfileState\(player\)/);
+    assert.match(main,/setProfileVisibility\(player,selected\.key,nextValue\)/);
+    assert.doesNotMatch(main,/function getProfileVisibility\(player,key\)/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
@@ -511,4 +515,47 @@ test("player record validator rejects invalid migrated domain values",() => {
     delete gap.records.violations.records["1"];
     gap.records.violations.records["2"] = "{\"id\":2,\"timestamp\":2,\"action\":\"test\",\"delta\":1,\"description\":\"fixture\",\"admin\":\"tester\",\"relatedId\":0}";
     assert.equal(validatePlayerRecordV4(gap),false);
+});
+
+test("profile state reads migrated visibility flags and defaults missing flags to public",async() => {
+    const player = new MockPlayer();
+    await writePlayerRecord(player,"profile",{
+        "badge:public_profile": false,
+        "badge:public_stats": true
+    });
+    assert.equal((await loadProfileState(player)).status,"ok");
+    assert.equal(getProfileVisibility(player,"profile"),false);
+    assert.equal(getProfileVisibility(player,"stats"),true);
+    assert.equal(getProfileVisibility(player,"ranking"),true);
+    assert.equal(getProfileVisibility(player,"badges"),true);
+    await unloadProfileState(player.id);
+});
+
+test("profile visibility changes update cache only after verified persistence",async() => {
+    const player = new MockPlayer();
+    await writePlayerRecord(player,"profile",{
+        "badge:public_profile": true
+    });
+    assert.equal((await loadProfileState(player)).status,"ok");
+    assert.equal(getProfileVisibility(player,"profile"),true);
+    const saved = await setProfileVisibility(player,"profile",false);
+    assert.equal(saved.status,"ok");
+    assert.equal(getProfileVisibility(player,"profile"),false);
+    assert.equal(readPlayerRecord(player,"profile").value["badge:public_profile"],false);
+    player.failKey = "badge:v4:rec:profile:slot:0:chunk:0";
+    const failed = await setProfileVisibility(player,"profile",true);
+    assert.equal(failed.status,"error");
+    assert.equal(getProfileVisibility(player,"profile"),false);
+    assert.equal(readPlayerRecord(player,"profile").value["badge:public_profile"],false);
+});
+
+test("profile state rejects malformed visibility data and does not initialize over it",async() => {
+    const player = new MockPlayer();
+    await writePlayerRecord(player,"profile",{
+        "badge:public_profile": "false"
+    });
+    const loaded = await loadProfileState(player);
+    assert.equal(loaded.status,"error");
+    assert.equal(getProfileVisibility(player,"profile"),false);
+    assert.equal(readPlayerRecord(player,"profile").value["badge:public_profile"],"false");
 });
