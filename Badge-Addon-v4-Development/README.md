@@ -292,3 +292,12 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 
 - The canonical v4 `displayOrder` field and setter now enforce the configured maximum of 10 entries as well as unique, nonempty IDs. The legacy archived order remains readable and is normalized during initialization.
 - GitHub Actions run #123 for commit `e56bda73aacc22e489e1a75f3ef5fdc3bd74ff4e` succeeded: all BP script syntax checks passed; Node regression tests reported 44 passed, 0 failed.
+
+### JST login-day boundary and midnight evaluation
+
+- Added a pure, tested login-day transition helper. It counts a player once per JST calendar date, continues the streak only when the prior saved date is yesterday, and resets the streak after a missed date. Invalid date/counter values are rejected without overwriting the source.
+- Login-day state is written as a three-property `writeTransaction` (total days, streak, last date) with readback verification and best-effort rollback. Badge thresholds are evaluated only after the transaction succeeds.
+- Player initialization now runs the login-day check for both newly joined players and players already online when the add-on starts. A 20-tick watcher detects JST date changes and runs the same login-day update plus all badge-condition checks for online initialized players.
+- Transient write failures are retried without incrementing a date twice; invalid stored values are warned once and left untouched.
+- GitHub Actions run #133 for commit `cee9b511c7202984896ff15520d642f1bbcb9547` succeeded: all BP script syntax checks passed; Node regression tests reported 47 passed, 0 failed.
+- Actual midnight timing and persistence still require Bedrock/Realms runtime testing.
