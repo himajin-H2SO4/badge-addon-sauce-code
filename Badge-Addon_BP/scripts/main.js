@@ -35,6 +35,7 @@ import { getLastLoginDate,getLoginStreak,getTotalLoginDays,loadStatsState,setLog
 import { applyViolationAdjustment,getViolationPoints,getViolationRecord,getViolationRecordCount,getViolationRecords,getViolationState,loadViolationState,unloadViolationState,updateViolationDecay } from "./violation-state-v4.js";
 import { calculateLoginDayUpdate } from "./login-state-v4.js";
 import { buildCompetitionRanking } from "./ranking-state-v4.js";
+import { advancePlaytimeState,commitPlaytimeState,createPlaytimeState,deferPlaytimeFlush,isPlaytimeFlushReady } from "./playtime-state-v4.js";
 
 const VERSION = "v4.0.0-dev";
 const yieldMigrationTick = () => new Promise(resolve => system.run(resolve));
@@ -52,6 +53,7 @@ const IDEA_ADOPTION_PROPERTY = "badge:idea_adoptions";
 const APPROVED_GRIEF_REPORT_PROPERTY = "badge:approved_grief_reports";
 const UNHEALTHY_BREAD_PROPERTY = "badge:unhealthy_bread_collection_v1";
 const VIOLATION_DECAY_MS = 180 * 24 * 60 * 60 * 1000;
+const playtimeStates = new Map();
 
 const STAMP_COUNT = 10;
 const SECRET_COMMAND_COUNT = 5;
@@ -636,20 +638,40 @@ async function syncOperatorBadge(player) {
 }
 
 function updatePlaytime(player) {
-    const current = readNonnegativeNumberProperty(player,PLAYTIME_PROPERTY);
-    if (current.status === "error") {
-        warnStatisticFailure(player,PLAYTIME_PROPERTY,current.reason);
+    let state = playtimeStates.get(player.id);
+    if (!state) {
+        const current = readNonnegativeNumberProperty(player,PLAYTIME_PROPERTY);
+        if (current.status === "error") {
+            warnStatisticFailure(player,PLAYTIME_PROPERTY,current.reason);
+            return;
+        }
+        state = createPlaytimeState(current.value);
+        if (!state) {
+            warnStatisticFailure(player,PLAYTIME_PROPERTY,"invalid_playtime_state");
+            return;
+        }
+        playtimeStates.set(player.id,state);
+    }
+    const advanced = advancePlaytimeState(state);
+    if (advanced.status !== "ok") {
+        warnStatisticFailure(player,PLAYTIME_PROPERTY,advanced.reason);
         return;
     }
-    const seconds = current.value + 1;
-    try {
-        player.setDynamicProperty(PLAYTIME_PROPERTY,seconds);
-        clearStatisticWarning(player,PLAYTIME_PROPERTY);
-    } catch (error) {
-        warnStatisticFailure(player,PLAYTIME_PROPERTY,String(error?.message ?? error));
-        return;
+    if (isPlaytimeFlushReady(state,Date.now())) {
+        try {
+            player.setDynamicProperty(PLAYTIME_PROPERTY,advanced.totalSeconds);
+            const verified = player.getDynamicProperty(PLAYTIME_PROPERTY);
+            if (verified !== advanced.totalSeconds) throw new Error("playtime_readback_mismatch");
+            const committed = commitPlaytimeState(state,advanced.totalSeconds);
+            if (committed.status !== "ok") throw new Error(committed.reason);
+            clearStatisticWarning(player,PLAYTIME_PROPERTY);
+        } catch (error) {
+            deferPlaytimeFlush(state,Date.now());
+            warnStatisticFailure(player,PLAYTIME_PROPERTY,String(error?.message ?? error));
+            return;
+        }
     }
-
+    const seconds = state.savedSeconds;
     if (seconds >= 5 * 60 * 60) awardBadge(player, "play-1");
     if (seconds >= 10 * 60 * 60) awardBadge(player, "play-2");
     if (seconds >= 30 * 60 * 60) awardBadge(player, "play-3");
@@ -2332,6 +2354,8 @@ world.afterEvents.playerSpawn.subscribe(event => {
 });
 
 world.afterEvents.playerLeave.subscribe(event => {
+    const playtimeState = playtimeStates.get(event.playerId);
+    if (playtimeState && playtimeState.pendingSeconds === 0) playtimeStates.delete(event.playerId);
     previousLocations.delete(event.playerId);
     conditionReadWarnings.delete(event.playerId);
     for (const key of [PLAYTIME_PROPERTY,DISTANCE_PROPERTY,PLACE_PROPERTY,BROKEN_PROPERTY,BLOCK_CATEGORY_PROPERTY]) statisticWarnings.delete(event.playerId + ":" + key);
