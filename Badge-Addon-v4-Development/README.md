@@ -309,3 +309,13 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Initialization loads login statistics before enabling badge/menu state. Login-day updates use the pure JST transition helper and verified record writes; profile, admin information, and the login-days ranking now read the record cache.
 - GitHub Actions run #137 for commit `92a23dc9585aceb47c506eddaed7abb5385eb98a` succeeded: all BP script syntax checks passed; Node regression tests reported 50 passed, 0 failed.
 - Bedrock/Realms persistence and actual midnight runtime behavior remain untested.
+
+### Violation summary and paged-history runtime adapter
+
+- Added `violation-state-v4.js`. Violation points, last-add timestamp, decay periods/check date, record count, and paged history are now read/written through the versioned `violations` record and `violations_000000` page records. Main runtime no longer reads or writes the legacy `server:violation_*` Dynamic Properties.
+- Summary loads independently; history pages are loaded lazily and cached up to four pages per player. Full history enumeration yields every 32 pages. This avoids loading every historical record into memory at player join.
+- Appends write and verify the target page first, then commit the summary count. If the summary write fails, the page entry remains an uncommitted orphan and is overwritten on retry using the unchanged next record ID; it is not exposed as committed history.
+- Admin additions, manual reductions, cancellations, automatic decay, history display, and cancellation candidate selection use the adapter. Point changes are not reported as successful unless both the history page and summary commit succeed.
+- Automatic decay is calculated inside the per-player serialized queue against the latest last-add timestamp, preventing a concurrent new point addition from being reduced using a stale precomputed decay interval.
+- GitHub Actions run #148 for commit `836d46d3cbb6bc7addf964a275dfd4d56373c9df` succeeded: all BP script syntax checks passed; Node regression tests reported 56 passed, 0 failed.
+- Bedrock/Realms persistence, large-history load behavior, and concurrent admin operations remain untested in-world.
