@@ -1433,15 +1433,15 @@ async function showViolationAddForm(admin,target) {
         admin.sendMessage("§c点数は1～1000の整数で入力してください。");
         return showViolationAddForm(admin,target);
     }
-    target.setDynamicProperty(VIOLATION_POINTS_PROPERTY,getViolationPoints(target)+points);
-    target.setDynamicProperty(VIOLATION_LAST_ADD_PROPERTY,Date.now());
-    target.setDynamicProperty(VIOLATION_DECAY_PERIODS_PROPERTY,0);
-    appendViolationRecord(target,{
+    const saved = await applyViolationAdjustment(target,points,{
         action:"addition",
-        delta:points,
         description,
         admin:admin.name
-    });
+    },{ lastAdd: Date.now(),resetDecay: true });
+    if (saved.status !== "ok") {
+        admin.sendMessage("§c違反点数を保存できませんでした。変更は確定していません。");
+        return showViolationAdminMenu(admin);
+    }
     admin.sendMessage(`§a${target.name} に${points}点追加しました。`);
     return showViolationAdminMenu(admin);
 }
@@ -1469,13 +1469,15 @@ async function showViolationReduceForm(admin,target) {
         admin.sendMessage(`§c点数は1～${current}の整数で入力してください。`);
         return showViolationReduceForm(admin,target);
     }
-    target.setDynamicProperty(VIOLATION_POINTS_PROPERTY,current-points);
-    appendViolationRecord(target,{
+    const saved = await applyViolationAdjustment(target,-points,{
         action:"manual_reduction",
-        delta:-points,
         description,
         admin:admin.name
     });
+    if (saved.status !== "ok") {
+        admin.sendMessage("§c違反点数を保存できませんでした。変更は確定していません。");
+        return showViolationAdminMenu(admin);
+    }
     admin.sendMessage(`§a${target.name} の点数を${points}点減らしました。`);
     return showViolationAdminMenu(admin);
 }
@@ -1490,7 +1492,12 @@ async function showViolationHistory(admin,target,page) {
     const end = Math.max(0,count-currentPage*pageSize);
     const lines = [];
     for (let index=end;index>=start;index--) {
-        const record = getViolationRecord(target,index);
+        const loaded = await getViolationRecord(target,index);
+        if (loaded.status === "error") {
+            admin.sendMessage("§c違反履歴を読み込めませんでした。管理者に連絡してください。");
+            return showViolationAdminMenu(admin);
+        }
+        const record = loaded.record;
         if (!record) continue;
         const date = new Date(record.timestamp+9*60*60*1000).toISOString().replace("T"," ").slice(0,16);
         const delta = record.delta > 0 ? `+${record.delta}` : String(record.delta);
@@ -1515,18 +1522,15 @@ async function showViolationHistory(admin,target,page) {
 
 async function showViolationCancelList(admin,target) {
     if (!isServerAdmin(admin)) return;
-    const count = getViolationRecordCount(target);
-    const cancelled = new Set();
-    for (let i=1;i<=count;i++) {
-        const record = getViolationRecord(target,i);
-        if (record?.action === "cancel" && record.relatedId) cancelled.add(record.relatedId);
+    const loaded = await getViolationRecords(target,yieldMigrationTick);
+    if (loaded.status !== "ok") {
+        admin.sendMessage("§c違反履歴を読み込めませんでした。管理者に連絡してください。");
+        return showViolationAdminMenu(admin);
     }
-    const candidates = [];
-    for (let i=count;i>=1;i--) {
-        const record = getViolationRecord(target,i);
-        if (!record || !["addition","manual_reduction","auto_reduction"].includes(record.action) || cancelled.has(i)) continue;
-        candidates.push(record);
-    }
+    const cancelled = new Set(loaded.records.filter(record => record.action === "cancel" && record.relatedId).map(record => record.relatedId));
+    const candidates = loaded.records
+        .filter(record => ["addition","manual_reduction","auto_reduction"].includes(record.action) && !cancelled.has(record.id))
+        .sort((a,b) => b.id-a.id);
     const form = new ActionFormData()
         .title("取り消す記録")
         .body(`${target.name} の現在点数: ${getViolationPoints(target)}点\n取り消す記録を選択してください。`);
@@ -1544,14 +1548,16 @@ async function showViolationCancelList(admin,target) {
         admin.sendMessage("§cこの記録を取り消すと点数が負数になるため、取り消せません。");
         return showViolationAdminMenu(admin);
     }
-    target.setDynamicProperty(VIOLATION_POINTS_PROPERTY,nextPoints);
-    appendViolationRecord(target,{
+    const saved = await applyViolationAdjustment(target,-record.delta,{
         action:"cancel",
-        delta:-record.delta,
         description:`記録 #${record.id} の取り消し: ${record.description}`,
         admin:admin.name,
         relatedId:record.id
     });
+    if (saved.status !== "ok") {
+        admin.sendMessage("§c違反点数を保存できませんでした。変更は確定していません。");
+        return showViolationAdminMenu(admin);
+    }
     admin.sendMessage(`§a${target.name} の記録 #${record.id} を取り消しました。履歴自体は残しています。`);
     return showViolationAdminMenu(admin);
 }
