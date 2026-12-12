@@ -769,7 +769,8 @@ function saveMovementDistances() {
 }
 
 async function revokeConditionBadge(player,id,reason) {
-    if (!ownsBadge(player,id)) return false;
+    const badge = BADGES.find(item => item.id === id);
+    if (!badge || badge.permanent !== false || !ownsBadge(player,id)) return false;
     let ownership;
     try {
         ownership = await removeBadgeOwnership(player,id);
@@ -794,27 +795,28 @@ async function revokeConditionBadge(player,id,reason) {
         console.warn(`[Badge] display order update failed for ${player.name}: ${error}`);
     }
     refreshNameTag(player);
-    try {
-        player.sendMessage(`§e条件を満たさなくなったため「${BADGES.find(b => b.id === id)?.name ?? id}」バッジが解除されました。`);
-    } catch {
-    }
     return true;
 }
 function checkMovementAndPlacementBadges(player) {
-    const distance = getNumberProperty(player,DISTANCE_PROPERTY);
-    const placed = getNumberProperty(player,PLACE_PROPERTY);
+    const distanceResult = readNonnegativeNumberProperty(player,DISTANCE_PROPERTY);
+    const placedResult = readNonnegativeNumberProperty(player,PLACE_PROPERTY);
+    if (distanceResult.status !== "ok" || placedResult.status !== "ok") {
+        console.warn(`[Badge] condition evaluation skipped for ${player.name}: movement or placement statistic unavailable`);
+        return;
+    }
+    const distance = distanceResult.value;
+    const placed = placedResult.value;
     const movementTiers = [{id:"move-1",threshold:1000},{id:"move-2",threshold:10000},{id:"move-4",threshold:100000},{id:"move-3",threshold:1000000}];
     const placementTiers = [{id:"place-1",threshold:1},{id:"place-2",threshold:100},{id:"place-3",threshold:1000},{id:"place-4",threshold:10000},{id:"place-5",threshold:100000},{id:"place-6",threshold:1000000}];
     for (const tier of movementTiers) {
-        if (distance >= tier.threshold) awardBadge(player,tier.id,false);
+        if (distance >= tier.threshold) awardBadge(player,tier.id,true);
         else revokeConditionBadge(player,tier.id,"移動距離が獲得条件を下回った");
     }
     for (const tier of placementTiers) {
-        if (placed >= tier.threshold) awardBadge(player,tier.id,false);
+        if (placed >= tier.threshold) awardBadge(player,tier.id,true);
         else revokeConditionBadge(player,tier.id,"設置数が獲得条件を下回った");
     }
 }
-
 function updatePlacedBlocks(player,typeId) {
     const total =
         getNumberProperty(player, PLACE_PROPERTY) + 1;
