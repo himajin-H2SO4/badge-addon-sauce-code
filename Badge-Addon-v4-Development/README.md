@@ -233,3 +233,13 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - Main initialization now loads profile state after migration and before badge-state activation; a failed profile load keeps the player behind the initialization gate. Player leave releases the profile cache.
 - GitHub Actions run #82 for commit `93287307df218b9d979ce6269021a1b7ca8d6728` completed successfully: all BP script syntax checks passed and the Node regression suite reported 27 passed, 0 failed.
 - This is source/Node regression verification only. No Bedrock or Realm runtime test has been performed.
+
+### Luminote player settings adapter
+
+- The migration builder now converts the legacy `luminote_music_off` and `luminote_volume_*` tags into typed `integrations.luminote` settings while preserving the original integration tag list and complete raw tag archive.
+- Added `integration-state-v4.js` with a per-player cache and serialized writes for Luminote music ON/OFF and volume. Values are read from the migrated record; settings are persisted and read back before the cache or success message changes.
+- The `luminote_installed` tag remains the integration-presence detector. The old OFF/volume tags are no longer runtime settings sources or mutation targets.
+- Existing v4 integration records created before the structured Luminote field existed are upgraded from their preserved legacy tags on load. Invalid present values fail closed; they are not silently replaced.
+- Main initialization loads integration state before enabling badge/menu processing, and player leave releases its cache.
+- GitHub Actions run #92 for commit `b458bbe7f1b35dcb5a6c0463d4dc91a57ed9c803` succeeded: all BP script syntax checks passed; Node regression tests reported 31 passed, 0 failed.
+- Verification remains limited to syntax checks and Node.js mocks. Bedrock/Realms runtime and Luminote cross-addon behavior are not yet tested.
