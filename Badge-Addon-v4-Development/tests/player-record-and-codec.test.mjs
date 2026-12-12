@@ -164,6 +164,6 @@ test("record store rejects invalid identifiers and corrupted active pointers",as
     const player = new MockPlayer();
     assert.equal((await writePlayerRecord(player,"bad/id",{ value: 1 })).reason,"invalid_record_id");
     player.properties.set("badge:v4:rec:stats:active","not-json");
-    assert.equal(readPlayerRecord(player,"stats").reason,"invalid_json");
+    assert.equal(readPlayerRecord(player,"stats").reason,"metadata_invalid_json");
     assert.equal((await writePlayerRecord(player,"stats",{ value: 1 })).reason,"active_pointer_unreadable");
 });
