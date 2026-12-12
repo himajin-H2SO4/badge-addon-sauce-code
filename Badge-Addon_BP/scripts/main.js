@@ -548,29 +548,67 @@ function saveDisplayOrder(player, ids) {
     );
 }
 
+const RANK_ORDER_PROPERTY = "badge:rank_acquisition_order_v1";
+const NORMAL_RANK_SELECTION_PROPERTY = "badge:rank_selected_normal_v1";
+const LOCKED_RANK_SELECTION_PROPERTY = "badge:rank_selected_locked_v1";
+
+function getRankOrder(player) {
+    const raw = player.getDynamicProperty(RANK_ORDER_PROPERTY);
+    if (typeof raw !== "string") return [];
+    try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter(tag => typeof tag === "string" && tag.startsWith("rank_")) : [];
+    } catch {
+        return [];
+    }
+}
+
+function syncRankTags(player) {
+    const currentTags = player.getTags().filter(tag => tag.startsWith("rank_"));
+    const previousOrder = getRankOrder(player);
+    const nextOrder = previousOrder.filter(tag => currentTags.includes(tag));
+    for (const tag of currentTags) {
+        if (!nextOrder.includes(tag)) nextOrder.push(tag);
+    }
+    if (JSON.stringify(previousOrder) !== JSON.stringify(nextOrder)) {
+        player.setDynamicProperty(RANK_ORDER_PROPERTY, JSON.stringify(nextOrder));
+    }
+    return nextOrder;
+}
+
+function formatRankTag(tag) {
+    if (!tag) return "";
+    let value = tag.slice(5);
+    if (value.endsWith("_locked")) value = value.slice(0, -7);
+    const colorMatch = value.match(/^§([0-9a-fk-or])_(.+)$/i);
+    if (colorMatch) return ` §${colorMatch[1]}[${colorMatch[2]}]§r`;
+    return ` §b[${value}]§r`;
+}
+
 function getRankText(player) {
-    const rankTag = player.getTags().find(tag =>
-        tag.startsWith("rank_")
-    );
+    const order = syncRankTags(player);
+    const lockedRanks = order.filter(tag => tag.endsWith("_locked"));
+    if (lockedRanks.length > 0) {
+        const selected = player.getDynamicProperty(LOCKED_RANK_SELECTION_PROPERTY);
+        const selectedTag = typeof selected === "string" && lockedRanks.includes(selected) ? selected : lockedRanks[0];
+        if (selected !== selectedTag) player.setDynamicProperty(LOCKED_RANK_SELECTION_PROPERTY, selectedTag);
+        return formatRankTag(selectedTag);
+    }
 
-    if (rankTag) {
-        const value = rankTag.substring(5);
+    if (player.getDynamicProperty(LOCKED_RANK_SELECTION_PROPERTY) !== undefined) {
+        player.setDynamicProperty(LOCKED_RANK_SELECTION_PROPERTY, "");
+    }
 
-        const colorMatch = value.match(/^§([0-9a-fk-or])_(.+)$/i);
-
-        if (colorMatch) {
-            return ` §${colorMatch[1]}[${colorMatch[2]}]§r`;
-        }
-
-        return ` §b[${value}]§r`;
+    const normalRanks = order.filter(tag => !tag.endsWith("_locked"));
+    if (normalRanks.length > 0) {
+        const selected = player.getDynamicProperty(NORMAL_RANK_SELECTION_PROPERTY);
+        const selectedTag = typeof selected === "string" && normalRanks.includes(selected) ? selected : normalRanks[0];
+        if (selected !== selectedTag) player.setDynamicProperty(NORMAL_RANK_SELECTION_PROPERTY, selectedTag);
+        return formatRankTag(selectedTag);
     }
 
     const rank = player.getDynamicProperty("badge:rank_display");
-
-    const normalRank = typeof rank === "string" && rank.length
-        ? ` §b[${rank}]§r`
-        : "";
-    return normalRank;
+    return typeof rank === "string" && rank.length ? ` §b[${rank}]§r` : "";
 }
 
 function refreshNameTag(player) {
@@ -1076,6 +1114,7 @@ function checkAllBadgeConditions(player) {
 
 function initializePlayer(player, isJoining = false) {
     migrateOldBadgeTags(player);
+    syncRankTags(player);
     checkViolationDecay(player);
 
     if (BETA_PLAYER_IDS.includes(player.id)) {
