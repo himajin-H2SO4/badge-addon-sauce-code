@@ -7,13 +7,14 @@ const POINTER_SCHEMA = "badge-v4-record-pointer-v1";
 const CHUNK_BYTES = 8192;
 const MAX_CHUNKS = 64;
 const MAX_RECORD_ID_LENGTH = 32;
-const recordWriteQueues = new WeakMap();
+const recordWriteQueues = new Map();
 
 function enqueueRecordWrite(player,recordId,task) {
-    let queues = recordWriteQueues.get(player);
+    const playerKey = typeof player?.id === "string" && player.id.length > 0 ? player.id : player;
+    let queues = recordWriteQueues.get(playerKey);
     if (!queues) {
         queues = new Map();
-        recordWriteQueues.set(player,queues);
+        recordWriteQueues.set(playerKey,queues);
     }
     const previous = queues.get(recordId) ?? Promise.resolve();
     const current = previous.catch(() => undefined).then(task);
@@ -21,7 +22,7 @@ function enqueueRecordWrite(player,recordId,task) {
     return current.finally(() => {
         if (queues.get(recordId) === current) {
             queues.delete(recordId);
-            if (queues.size === 0) recordWriteQueues.delete(player);
+            if (queues.size === 0) recordWriteQueues.delete(playerKey);
         }
     });
 }
