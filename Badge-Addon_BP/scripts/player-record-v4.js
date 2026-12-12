@@ -93,9 +93,11 @@ function buildPlayerRecordV4(payload) {
             records: {}
         },
         legacy: {
+            rawTags: [...new Set(payload.legacyTags)],
             underscoreTags: [...new Set(payload.legacyUnderscoreTags)],
             unknownBadgeTags: [...new Set(payload.unknownBadgeTags)],
             permissionTags: [...new Set(payload.permissionTags)],
+            progressTags: [...new Set(payload.progressTags)],
             unclassifiedTags: [...new Set(payload.unclassifiedTags)],
             unclassifiedProperties: {},
             warnings: Array.isArray(payload.sourceWarnings) ? [...payload.sourceWarnings] : []
@@ -119,7 +121,7 @@ function buildPlayerRecordV4(payload) {
             records[group][id] = value;
         } else if (id.startsWith("server:violation_record_")) {
             const suffix = id.slice("server:violation_record_".length);
-            if (/^\d+$/.test(suffix)) records.violations.records[suffix] = value;
+            if (/^\\d+$/.test(suffix)) records.violations.records[suffix] = value;
             else records.legacy.unclassifiedProperties[id] = value;
         } else {
             records.legacy.unclassifiedProperties[id] = value;
@@ -154,7 +156,7 @@ function validatePlayerRecordV4(record) {
     }
     if (violations.recordCountLegacy !== undefined && (!Number.isInteger(violations.recordCountLegacy) || violations.recordCountLegacy < 0)) return false;
     const legacy = record.records.legacy;
-    for (const key of ["underscoreTags","unknownBadgeTags","permissionTags","unclassifiedTags"]) {
+    for (const key of ["rawTags","underscoreTags","unknownBadgeTags","permissionTags","progressTags","unclassifiedTags"]) {
         if (!validateStringArray(legacy[key])) return false;
     }
     if (!Array.isArray(legacy.warnings)) return false;
