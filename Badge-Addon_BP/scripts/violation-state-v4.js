@@ -180,7 +180,7 @@ async function getViolationRecords(player,yieldTick = async() => {}) {
 }
 
 async function persistSummary(player,current,patch,newRecord) {
-    let records = current.records;
+    let createdRecord = null;
     let nextCount = current.summary.recordCountLegacy ?? 0;
     if (newRecord) {
         nextCount++;
@@ -208,6 +208,7 @@ async function persistSummary(player,current,patch,newRecord) {
         const page = { schema: VIOLATION_PAGE_SCHEMA,pageIndex,entries: pageEntries };
         const pageWrite = await writePlayerRecord(player,violationPageId(pageIndex),page,value => validateViolationPage(value,pageIndex));
         if (pageWrite.status !== "ok") return { status: "error",reason: "violation_page_write_failed",detail: pageWrite };
+        createdRecord = record;
         current.pages.set(pageIndex,page);
         while (current.pages.size > 4) current.pages.delete(current.pages.keys().next().value);
     }
@@ -223,7 +224,7 @@ async function persistSummary(player,current,patch,newRecord) {
     const verified = readPlayerRecord(player,"violations",validateViolationSummary);
     if (verified.status !== "ok") return { status: "error",reason: "violation_summary_verification_failed",detail: verified };
     states.set(player.id,{ summary: { ...verified.value },pages: current.pages });
-    return { status: "ok",record: newRecord ? { ...records[nextCount] } : null };
+    return { status: "ok",record: createdRecord ? { ...createdRecord } : null };
 }
 
 function applyViolationAdjustment(player,delta,record,options = {}) {
