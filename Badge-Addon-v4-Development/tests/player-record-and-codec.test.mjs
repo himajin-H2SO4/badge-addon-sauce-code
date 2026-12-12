@@ -394,6 +394,7 @@ import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfil
 import { getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "../../Badge-Addon_BP/scripts/integration-state-v4.js";
 import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "../../Badge-Addon_BP/scripts/progress-state-v4.js";
 import { calculateLoginDayUpdate } from "../../Badge-Addon_BP/scripts/login-state-v4.js";
+import { getLastLoginDate,getLoginStreak,getTotalLoginDays,loadStatsState,setLoginDayState,unloadStatsState } from "../../Badge-Addon_BP/scripts/stats-state-v4.js";
 
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
@@ -444,6 +445,11 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/lastObservedJstDate/);
     assert.match(main,/pendingLoginDayPlayers/);
     assert.match(main,/await updateLoginStreak\(player\)/);
+    assert.match(main,/loadStatsState\(player\)/);
+    assert.match(main,/setLoginDayState\(player,update\)/);
+    assert.match(main,/getTotalLoginDays\(target\)/);
+    assert.doesNotMatch(main,/LOGIN_DAYS_PROPERTY/);
+    assert.doesNotMatch(main,/LAST_LOGIN_PROPERTY/);
     const badgeMenuStart = main.indexOf("async function showBadgeMenu(player)");
     const badgeMenuEnd = main.indexOf("async function showOwnedBadges(player)",badgeMenuStart);
     assert.doesNotMatch(main.slice(badgeMenuStart,badgeMenuEnd),/表示設定/);
@@ -910,4 +916,62 @@ test("JST login-day calculation rejects invalid counter state",() => {
     assert.equal(calculateLoginDayUpdate("2026-12-12","2026-12-11",1,1.5,"2026-12-11").status,"error");
     assert.equal(calculateLoginDayUpdate("2026-12-12",123,1,1,"2026-12-11").status,"error");
     assert.equal(calculateLoginDayUpdate("2026-02-30","2026-02-29",1,1,"2026-02-29").status,"error");
+});
+
+test("login statistics migrate into the stats record and persist future day updates",async() => {
+    const player = new MockPlayer();
+    player.id = "login-stats-player";
+    player.setDynamicProperty("badge:login_streak",4);
+    player.setDynamicProperty("badge:total_login_days",12);
+    player.setDynamicProperty("badge:last_login_date","2026-12-11");
+    await writePlayerRecord(player,"stats",{
+        "badge:playtime_seconds": 3600,
+        "badge:login_streak": 3,
+        "badge:total_login_days": 10,
+        "badge:last_login_date": "2026-12-10"
+    });
+    const loaded = await loadStatsState(player);
+    assert.equal(loaded.status,"ok");
+    assert.equal(loaded.mergedLegacyChanges,true);
+    assert.equal(getLoginStreak(player),4);
+    assert.equal(getTotalLoginDays(player),12);
+    assert.equal(getLastLoginDate(player),"2026-12-11");
+    assert.equal(readPlayerRecord(player,"stats").value._v4LoginAdapter,1);
+    const saved = await setLoginDayState(player,{ streak: 5,totalDays: 13,lastDate: "2026-12-12" });
+    assert.equal(saved.status,"ok");
+    assert.equal(getLoginStreak(player),5);
+    assert.equal(getTotalLoginDays(player),13);
+    assert.equal(getLastLoginDate(player),"2026-12-12");
+    assert.equal(readPlayerRecord(player,"stats").value["badge:playtime_seconds"],3600);
+    await unloadStatsState(player.id);
+});
+
+test("login stats do not reapply stale legacy values after a v4 update",async() => {
+    const player = new MockPlayer();
+    player.id = "login-stats-stale-player";
+    player.setDynamicProperty("badge:login_streak",5);
+    player.setDynamicProperty("badge:total_login_days",20);
+    player.setDynamicProperty("badge:last_login_date","2026-12-11");
+    await writePlayerRecord(player,"stats",{
+        "badge:login_streak": 5,
+        "badge:total_login_days": 20,
+        "badge:last_login_date": "2026-12-11"
+    });
+    assert.equal((await loadStatsState(player)).status,"ok");
+    assert.equal((await setLoginDayState(player,{ streak: 1,totalDays: 21,lastDate: "2026-12-12" })).status,"ok");
+    await unloadStatsState(player.id);
+    assert.equal((await loadStatsState(player)).status,"ok");
+    assert.equal(getLoginStreak(player),1);
+    assert.equal(getTotalLoginDays(player),21);
+    assert.equal(getLastLoginDate(player),"2026-12-12");
+    await unloadStatsState(player.id);
+});
+
+test("stats adapter rejects invalid stored login dates without overwriting the record",async() => {
+    const player = new MockPlayer();
+    player.id = "invalid-login-stats-player";
+    await writePlayerRecord(player,"stats",{"badge:last_login_date":"2026-02-30"});
+    const loaded = await loadStatsState(player);
+    assert.equal(loaded.status,"error");
+    assert.equal(readPlayerRecord(player,"stats").value["badge:last_login_date"],"2026-02-30");
 });
