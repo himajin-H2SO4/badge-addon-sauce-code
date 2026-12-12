@@ -415,9 +415,31 @@ import { getProfileVisibility,loadProfileState,setProfileVisibility,unloadProfil
 import { getDiscordLinkState,getLuminoteMusicOff,getLuminoteVolume,loadIntegrationState,setDiscordLinkState,setLuminoteMusicOff,setLuminoteVolume,unloadIntegrationState } from "../../Badge-Addon_BP/scripts/integration-state-v4.js";
 import { adjustProgressNumber,getProgressArray,getProgressNumber,incrementProgressNumber,loadProgressState,unloadProgressState,updateProgressArray } from "../../Badge-Addon_BP/scripts/progress-state-v4.js";
 import { calculateLoginDayUpdate } from "../../Badge-Addon_BP/scripts/login-state-v4.js";
+import { buildCompetitionRanking } from "../../Badge-Addon_BP/scripts/ranking-state-v4.js";
 import { getLastLoginDate,getLoginStreak,getTotalLoginDays,loadStatsState,setLoginDayState,unloadStatsState,validateStatsRecord } from "../../Badge-Addon_BP/scripts/stats-state-v4.js";
 import { applyViolationAdjustment,getViolationPoints,getViolationRecord,getViolationRecordCount,getViolationRecords,getViolationState,loadViolationState,unloadViolationState,updateViolationDecay,validateViolationPage,validateViolationSummary } from "../../Badge-Addon_BP/scripts/violation-state-v4.js";
 
+test("competition ranking uses 1,1,3 ties and includes all players tied at rank 15",() => {
+    const ranked = buildCompetitionRanking([
+        { name: "A",value: 100 },
+        { name: "B",value: 100 },
+        { name: "C",value: 90 },
+        ...Array.from({ length: 12 },(_,index)=>({ name: "P" + index,value: 80-index })),
+        { name: "T15-A",value: 0 },
+        { name: "T15-B",value: 0 },
+        { name: "OUT",value: 0 }
+    ],15);
+    assert.equal(ranked.status,"ok");
+    assert.deepEqual(ranked.rows.slice(0,3).map(row=>row.rank),[1,1,3]);
+    assert.equal(ranked.rows.find(row=>row.name === "T15-A").rank,15);
+    assert.equal(ranked.rows.find(row=>row.name === "T15-B").rank,15);
+    assert.equal(ranked.rows.find(row=>row.name === "OUT").rank,15);
+    assert.equal(ranked.visibleRows.some(row=>row.name === "T15-A"),true);
+    assert.equal(ranked.visibleRows.some(row=>row.name === "T15-B"),true);
+    assert.equal(ranked.visibleRows.some(row=>row.name === "OUT"),true);
+    assert.equal(buildCompetitionRanking([{ name: "Zero",value: 0 }]).rows[0].rank,1);
+    assert.equal(buildCompetitionRanking([{ name: "Bad",value: -1 }]).status,"error");
+});
 test("main integration uses internal badge ownership and removes old admin grant paths",() => {
     const main = readFileSync(new URL("../../Badge-Addon_BP/scripts/main.js",import.meta.url),"utf8");
     assert.match(main,/runLegacyMigrationV4/);
@@ -434,6 +456,7 @@ test("main integration uses internal badge ownership and removes old admin grant
     assert.match(main,/awardBadge\(player,tier\.id,true\)/);
     assert.match(main,/async function showDisplaySettingsMenu\(player\)/);
     assert.match(main,/async function showRankSelection\(player\)/);
+    assert.match(main,/buildCompetitionRanking\(/);
     assert.match(main,/syncRankState\(player\)/);
     assert.match(main,/loadProfileState\(player\)/);
     assert.match(main,/const targets = world\.getAllPlayers\(\)\.filter\(isBadgeStateLoaded\);/);
