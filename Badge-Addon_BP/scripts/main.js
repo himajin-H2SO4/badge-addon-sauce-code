@@ -1086,7 +1086,7 @@ function checkBugReportBadges(player) {
     if (count >= 5) awardBadge(player,"bug-3");
 }
 
-function checkAllBadgeConditions(player) {
+function checkMigratedProgressBadges(player) {
     checkPlaytimeBadges(player);
     checkMovementAndPlacementBadges(player);
     checkBreadCollectionBadge(player);
@@ -1094,6 +1094,9 @@ function checkAllBadgeConditions(player) {
     checkChristmasBreadCollectionBadge(player);
     checkChristmasSnowmanBadge(player);
     checkBugReportBadges(player);
+}
+
+function checkAllBadgeConditions(player) {
     checkCountTierBadges(player,"idea");
     checkCountTierBadges(player,"report");
     checkStampBadges(player);
@@ -1149,6 +1152,7 @@ async function initializePlayer(player,isJoining = false) {
     }
     refreshNameTag(player);
     checkAllBadgeConditions(player);
+    checkMigratedProgressBadges(player);
     return true;
 }
 async function showIssuedDiscordVerifyCodeForm(player, discordUsername) {
