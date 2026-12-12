@@ -92,3 +92,13 @@ The v3.0.0 persistent-data audit and migration hazards are documented in [`sourc
 - `writeJson` now validates the serialized/readback JSON value with the same schema validator, not only the original in-memory object.
 - `writeTransaction` now supports per-entry validators, validates string sizes before queuing, and checks both readback equality and schema validation. It remains best-effort rollback, not an atomic engine transaction.
 - Ran 11 Node.js mock test groups covering UTF-8 boundaries, JSON validation, transaction success/rollback, duplicate IDs, serialized concurrent writes, and failed-write restoration. These tests do not replace Bedrock/Realm runtime testing.
+
+### Normalized player-record model
+
+- Added `scripts/player-record-v4.js` as a backend-neutral transformation from the validated legacy migration payload into logical player-data groups: stats, badges/ranks, progress, profile, integrations, violations, and legacy preservation.
+- Known legacy properties are assigned to exactly one logical group. Unknown properties and all unclassified tags remain preserved. Known badge ownership is represented as internal `ownedIds`; rank tags remain a separate tag-derived ownership input.
+- Legacy display order and other legacy badge metadata are retained without treating legacy rank display text as rank ownership.
+- Violation record keys are separated from the legacy count property, retaining original indexed record payloads.
+- Added strict payload shape and string-array validation before transformation.
+- Node.js fixture validation: 16 assertions passed for grouping, retention, deduplication, rank/permission separation, violation record retention, malformed input rejection, and source immutability. The tests were run against an equivalent local harness, not in Bedrock.
+- The output is a logical data model only; it does not commit to Player vs World storage placement, JSON shard size, or write ordering.
