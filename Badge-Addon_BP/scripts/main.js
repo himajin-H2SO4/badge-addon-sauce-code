@@ -549,30 +549,16 @@ function saveDisplayOrder(player, ids) {
 }
 
 function getRankText(player) {
-    const rankTag = player.getTags().find(tag =>
-        tag.startsWith("rank_")
-    );
-
-    if (rankTag) {
-        const value = rankTag.substring(5);
-
-        const colorMatch = value.match(/^§([0-9a-fk-or])_(.+)$/i);
-
-        if (colorMatch) {
-            return ` §${colorMatch[1]}[${colorMatch[2]}]§r`;
-        }
-
-        return ` §b[${value}]§r`;
-    }
-
-    const rank = player.getDynamicProperty("badge:rank_display");
-
-    const normalRank = typeof rank === "string" && rank.length
-        ? ` §b[${rank}]§r`
-        : "";
-    return normalRank;
+    const rankTags = player.getTags().filter(tag => tag.startsWith("rank_"));
+    const lockedRank = rankTags.find(tag => tag.endsWith("_locked"));
+    const rankTag = lockedRank ?? rankTags.find(tag => !tag.endsWith("_locked"));
+    if (!rankTag) return "";
+    let value = rankTag.substring(5);
+    if (value.endsWith("_locked")) value = value.slice(0,-7);
+    const colorMatch = value.match(/^§([0-9a-fk-or])_(.+)$/i);
+    if (colorMatch) return ` §${colorMatch[1]}[${colorMatch[2]}]§r`;
+    return ` §b[${value}]§r`;
 }
-
 function refreshNameTag(player) {
     try {
         const isOp = ownsBadge(player, CURRENT_OP_BADGE_ID);
