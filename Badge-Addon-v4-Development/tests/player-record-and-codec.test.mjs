@@ -765,6 +765,7 @@ test("progress fallback preserves malformed legacy counters",async() => {
 
 test("badge earned timestamps and management history use the internal badge record",async() => {
     const player = new MockPlayer();
+    player.id = "badge-metadata-player";
     const record = {
         ownedIds: ["play-1"],
         rankTagsAtMigration: [],
